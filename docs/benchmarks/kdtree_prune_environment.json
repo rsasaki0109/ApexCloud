@@ -1,0 +1,294 @@
+{
+  "baseline_revision": "ad4f851fd58e1d78536730aad16974f753551ea5",
+  "started_utc": "2026-11-28T23:28:08+00:00",
+  "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "flags": "CMake Release -O3 -DNDEBUG -std=gnu++20; no fast-math or architecture flags",
+  "eigen": "3.4.0 (distribution libeigen3-dev)",
+  "os": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Processor @ 2.10GHz\nCPU family:                              6\nModel:                                   207\nThread(s) per core:                      1\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                2\nBogoMIPS:                                4200.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               128 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                260 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "threads": 1,
+  "host": "shared cloud VM; no affinity; dynamic frequency; commands sequential after builds; no hardware performance counters collected",
+  "leaf_size": 16,
+  "small_gicp_commit": "fa0cfc983417c044b6036f71dfa448038bb9c820",
+  "pcl": "1.14.0; template kernels PCL_NO_PRECOMPILE=1, distribution supporting libraries",
+  "fixture_provenance": "lidar_boreas_provenance.json",
+  "fixture_sha256": "999463f5cdbe17009bc8b38411af5f1be59640da39ab1b0e302b8a23b1236382",
+  "source_sha256": {
+    "include/apexcloud/spatial/kdtree.hpp": "0f18ceb4de4adf38dcab1f344dc2f0d808119ffe6dbaf47937bf59205d775cfd",
+    "tests/test_spatial.cpp": "2510378d0750db95199532742ab16e42715ef1b1a7819235e2bad3d7f33a69ad",
+    "benchmarks/kdtree_prune_compare.cpp": "43694710ba634bccc000fc5509fce801095fb234b9f8687c18309e73f5cb0cde",
+    "benchmarks/report_kdtree_leaf.py": "cdba320a2594c93f5789671a97328410991d51db3b33c96761ee2b6253fe14d0",
+    "benchmarks/lidar_compare.cpp": "e0a95224ca882e58205778dd8a591d8d2ac8553e8a309e904e154bb19c611c55",
+    "benchmarks/small_gicp_icp_compare.cpp": "caeeab893ab7707b972c0ef2fa4dd38c964225e5472e9a2253201a60652d6527",
+    "benchmarks/query_allocation_compare.cpp": "04a764c454f2458e7d79cb0cc374586d9213989137789c5641f41f6f82a7fad0",
+    "benchmarks/run_kdtree_prune.py": "060b3697a700f1ab876d192cf2a319982dc03fad3c3263c1da7ec54f21138bd1"
+  },
+  "binary_sha256": {
+    "work/build-release/apexcloud_kdtree_prune_compare": "1876b56ca697276aa8b6f0569cd60c57462eb4a9f3d294b4ae383a9bdcd620ed",
+    "work/build-release/apexcloud_query_allocation_compare": "a4dc976738538a8c8116e3b654b2f555e5563117ac284a1b89397cc4ae1edddb",
+    "work/build-pcl/apexcloud_lidar_compare": "c1eebf87cb17e6fe32cef6f05cc38da5573c70bef8c0134f8e4756889d14bab1",
+    "work/build-base-pcl/apexcloud_lidar_compare": "3b4796a50ae25bf01148325970f568850fab051051432dc5770c7e05add00dc9",
+    "work/build-pcl/apexcloud_small_gicp_icp_compare": "0b92c415eb8c38dba87bfcc9d1aa47c23b6e20fe34a5ff60aabb82e51f899899",
+    "work/build-base-pcl/apexcloud_small_gicp_icp_compare": "84ad6aff6316d50bebfc27cdc16b9ec41266d595fcc9c4bd625a6a2205ae4cbf"
+  },
+  "commands": [
+    [
+      "kdtree_prune_synthetic.csv",
+      [
+        "work/build-release/apexcloud_kdtree_prune_compare",
+        "--points",
+        "1000000",
+        "--queries",
+        "1000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3"
+      ]
+    ],
+    [
+      "kdtree_prune_boreas.csv",
+      [
+        "work/build-release/apexcloud_kdtree_prune_compare",
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "--queries",
+        "1000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3"
+      ]
+    ],
+    [
+      "kdtree_prune_batch_volume.csv",
+      [
+        "work/build-release/apexcloud_kdtree_prune_compare",
+        "--points",
+        "1000000",
+        "--queries",
+        "10000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3",
+        "--scenario",
+        "volume",
+        "--radius",
+        "0"
+      ]
+    ],
+    [
+      "kdtree_prune_batch_boreas.csv",
+      [
+        "work/build-release/apexcloud_kdtree_prune_compare",
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3",
+        "--radius",
+        "0"
+      ]
+    ],
+    [
+      "kdtree_prune_allocations_boreas.txt",
+      [
+        "work/build-release/apexcloud_query_allocation_compare",
+        "1",
+        "1000",
+        "3",
+        "17",
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_baseline_q256_r0.csv",
+      [
+        "work/build-base-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_current_q256_r0.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_baseline_q10000_r0.csv",
+      [
+        "work/build-base-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "10000"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_current_q10000_r0.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "10000"
+      ]
+    ],
+    [
+      "kdtree_prune_icp_baseline_r0.csv",
+      [
+        "work/build-base-pcl/apexcloud_small_gicp_icp_compare",
+        "100000",
+        "7"
+      ]
+    ],
+    [
+      "kdtree_prune_icp_current_r0.csv",
+      [
+        "work/build-pcl/apexcloud_small_gicp_icp_compare",
+        "100000",
+        "7"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_current_q256_r1.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_baseline_q256_r1.csv",
+      [
+        "work/build-base-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_current_q10000_r1.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "10000"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_baseline_q10000_r1.csv",
+      [
+        "work/build-base-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "10000"
+      ]
+    ],
+    [
+      "kdtree_prune_icp_current_r1.csv",
+      [
+        "work/build-pcl/apexcloud_small_gicp_icp_compare",
+        "100000",
+        "7"
+      ]
+    ],
+    [
+      "kdtree_prune_icp_baseline_r1.csv",
+      [
+        "work/build-base-pcl/apexcloud_small_gicp_icp_compare",
+        "100000",
+        "7"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_baseline_q256_r2.csv",
+      [
+        "work/build-base-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_current_q256_r2.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_baseline_q10000_r2.csv",
+      [
+        "work/build-base-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "10000"
+      ]
+    ],
+    [
+      "kdtree_prune_lidar_current_q10000_r2.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "7",
+        "10000"
+      ]
+    ],
+    [
+      "kdtree_prune_icp_baseline_r2.csv",
+      [
+        "work/build-base-pcl/apexcloud_small_gicp_icp_compare",
+        "100000",
+        "7"
+      ]
+    ],
+    [
+      "kdtree_prune_icp_current_r2.csv",
+      [
+        "work/build-pcl/apexcloud_small_gicp_icp_compare",
+        "100000",
+        "7"
+      ]
+    ]
+  ],
+  "exit_codes": {
+    "kdtree_prune_synthetic.csv": 0,
+    "kdtree_prune_boreas.csv": 0,
+    "kdtree_prune_batch_volume.csv": 0,
+    "kdtree_prune_batch_boreas.csv": 0,
+    "kdtree_prune_allocations_boreas.txt": 0,
+    "kdtree_prune_lidar_baseline_q256_r0.csv": 0,
+    "kdtree_prune_lidar_current_q256_r0.csv": 0,
+    "kdtree_prune_lidar_baseline_q10000_r0.csv": 0,
+    "kdtree_prune_lidar_current_q10000_r0.csv": 0,
+    "kdtree_prune_icp_baseline_r0.csv": 0,
+    "kdtree_prune_icp_current_r0.csv": 0,
+    "kdtree_prune_lidar_current_q256_r1.csv": 0,
+    "kdtree_prune_lidar_baseline_q256_r1.csv": 0,
+    "kdtree_prune_lidar_current_q10000_r1.csv": 0,
+    "kdtree_prune_lidar_baseline_q10000_r1.csv": 0,
+    "kdtree_prune_icp_current_r1.csv": 0,
+    "kdtree_prune_icp_baseline_r1.csv": 0,
+    "kdtree_prune_lidar_baseline_q256_r2.csv": 0,
+    "kdtree_prune_lidar_current_q256_r2.csv": 0,
+    "kdtree_prune_lidar_baseline_q10000_r2.csv": 0,
+    "kdtree_prune_lidar_current_q10000_r2.csv": 0,
+    "kdtree_prune_icp_baseline_r2.csv": 0,
+    "kdtree_prune_icp_current_r2.csv": 0
+  },
+  "all_stderr_empty": true,
+  "finished_utc": "2026-11-28T23:31:03+00:00",
+  "status": "complete"
+}

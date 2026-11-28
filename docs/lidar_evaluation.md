@@ -142,3 +142,9 @@ The subsequent distance/candidate-kernel follow-up is now the current section of
 [external raw CSV](benchmarks/kdtree_kernel_lidar_boreas.csv) retains the same fixture,
 precision and validation contracts. Its larger 10K-probe before/after experiment
 is reported separately and does not replace this adapter's 256-query contract.
+
+The cell-bound/leaf-rejection phase is the current section of
+[the comparison overview](comparisons.md). It reruns this adapter's 256-query
+contract and a 10,000-probe variant with alternating `ad4f851` and current
+binaries on a different host; fixture, precision and validation contracts are
+unchanged. See [its report](kdtree_prune_optimization.md).
