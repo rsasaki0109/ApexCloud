@@ -2,7 +2,12 @@ cmake_minimum_required(VERSION 3.20)
 project(ApexCloud VERSION 0.1.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+# Eigen keeps the Eigen3 package/target name in 5.x. Discover the package
+# first, then enforce the minimum without its same-major version constraint.
+find_package(Eigen3 REQUIRED NO_MODULE)
+if(Eigen3_VERSION VERSION_LESS 3.3)
+  message(FATAL_ERROR "ApexCloud requires Eigen 3.3 or newer")
+endif()
 find_package(Threads REQUIRED)
 add_library(apexcloud INTERFACE)
 add_library(apexcloud::apexcloud ALIAS apexcloud)

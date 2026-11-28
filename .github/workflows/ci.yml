@@ -28,6 +28,14 @@ jobs:
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Install package
         run: cmake --install build --prefix install --config Release
+      - name: Configure installed consumer (Unix)
+        if: runner.os != 'Windows'
+        run: cmake -S tests/cmake_consumer -B consumer-build -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install"
+      - name: Configure installed consumer (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S tests/cmake_consumer -B consumer-build -DCMAKE_PREFIX_PATH="${{ github.workspace }}/install" -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
+      - run: cmake --build consumer-build --config Release --parallel 2
+      - run: ctest --test-dir consumer-build -C Release --output-on-failure
   sanitizers:
     runs-on: ubuntu-22.04
     strategy:

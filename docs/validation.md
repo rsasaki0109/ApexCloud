@@ -27,3 +27,20 @@ small_gicp preprocessing/ICP, Bonxai, and Cloudini. All comparison libraries are
 external checkouts or installed packages, not required by the exported core target.
 The KD split optimization was followed by a complete repeat of Release and
 ASan/UBSan correctness checks.
+
+## Eigen 5 package compatibility follow-up
+
+The initial GitHub correctness run at `3115aa4` passed Linux Release, ASan/UBSan
+and TSan. macOS and Windows failed during configure because their Eigen 5.0.1
+packages reject a 3.x version request. This was a package discovery constraint,
+not a completed compiler/test failure on those platforms.
+
+The project and installed config now discover Eigen without a major-version
+constraint and explicitly enforce the minimum version 3.3. Local GCC Release
+builds against installed Eigen 3.4.0 and official Eigen 5.0.1 each passed all
+12 suites, including benchmark/example compilation. Independent installed-package
+consumers built and ran against both versions. CI also builds and runs the
+installed pipeline consumer on Linux, macOS and Windows. Remote macOS/Windows
+results for this fix must be checked in the new workflow run before claiming
+those platforms passed. Published performance measurements remain the original
+Eigen 3.4 measurements.
