@@ -1,0 +1,36 @@
+#include <apexcloud/spatial/kdtree.hpp>
+#include <iostream>
+#include <random>
+#include <stdexcept>
+using namespace apexcloud;
+static void check(bool ok){if(!ok)throw std::runtime_error("spatial check failed");}
+template<class F>void invalid(F f){bool yes=false;try{f();}catch(const std::invalid_argument&){yes=true;}check(yes);}
+int main(){
+ std::mt19937 rng(42);std::uniform_real_distribution<double> dist(-10,10);
+ PointCloud<double> c(1001);for(Eigen::Index i=0;i<c.points.size();++i)c.points.data()[i]=dist(rng);
+ c.points.col(5)=c.points.col(0);KDTree tree(c);
+ for(int trial=0;trial<100;++trial){Eigen::Vector3d q(dist(rng),dist(rng),dist(rng));
+  std::vector<Neighbor> expected;for(std::size_t i=0;i<c.size();++i)expected.push_back({i,(c.points.col(i)-q).squaredNorm()});
+  std::sort(expected.begin(),expected.end(),[](auto a,auto b){return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
+  for(auto k:{std::size_t(0),std::size_t(1),std::size_t(17),std::size_t(1200)}){
+   auto actual=tree.knn(q,k);check(actual.size()==std::min(k,c.size()));for(std::size_t i=0;i<actual.size();++i){check(actual[i].index==expected[i].index);check(std::abs(actual[i].squared_distance-expected[i].squared_distance)<1e-11);}}
+  auto actual=tree.radius(q,3.0);std::size_t n=0;for(const auto& h:expected)if(h.squared_distance<=9){check(n<actual.size()&&actual[n++].index==h.index);}check(n==actual.size());
+ }
+ auto ties=tree.knn(c.points.col(0),2);check(ties[0].index==0&&ties[1].index==5);check(tree.radius(c.points.col(0),0).size()==2);
+ const auto original=c.points.col(0).eval();c.points.setConstant(100);check(tree.nearest(original)->index==0);
+ KDTree copied=tree;check(copied.nearest(original)->index==0);
+ KDTree temporary(PointCloud<double>(1));check(temporary.nearest(Eigen::Vector3d::Zero())->index==0);
+ PointCloud<float> empty;KDTree empty_tree(empty);check(!empty_tree.nearest(Eigen::Vector3f::Zero()));check(empty_tree.radius(Eigen::Vector3f::Zero(),1).empty());
+ invalid([&]{tree.radius(original,-1);});invalid([&]{tree.radius(original,std::numeric_limits<double>::quiet_NaN());});
+ invalid([&]{tree.knn(Eigen::Vector3d(std::numeric_limits<double>::infinity(),0,0),1);});
+ invalid([&]{PointCloud<float> bad(1);bad.points(0,0)=NAN;KDTree bad_tree(bad);});
+ check(tree.batch_knn(Eigen::Matrix<double,3,2>::Zero(),2).size()==2);
+ check(tree.batch_radius(Eigen::Matrix<double,3,2>::Zero(),2).size()==2);
+ invalid([&]{tree.batch_knn(Eigen::MatrixXd::Zero(2,3),1);});
+ PointCloud<double> extremes(3);extremes.points.setZero();extremes.points.row(0)<<1e308,1e200,2e200;KDTree extreme_tree(extremes);
+ check(extreme_tree.nearest(Eigen::Vector3d::Zero())->index==1);
+ auto extreme_radius=extreme_tree.radius(Eigen::Vector3d::Zero(),1.5e200);check(extreme_radius.size()==1&&extreme_radius[0].index==1);
+ check(extreme_tree.radius(Eigen::Vector3d(-1e308,0,0),5e307).empty());
+ PointCloud<double> tiny(2);tiny.points.setZero();tiny.points.row(0)<<3e-200,1e-200;KDTree tiny_tree(tiny);check(tiny_tree.nearest(Eigen::Vector3d::Zero())->index==1);auto tiny_hits=tiny_tree.radius(Eigen::Vector3d::Zero(),1.5e-200);check(tiny_hits.size()==1&&tiny_hits[0].index==1);
+ std::cout<<"spatial tests passed\n";
+}

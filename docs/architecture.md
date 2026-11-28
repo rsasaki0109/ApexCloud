@@ -1,0 +1,67 @@
+# Architecture and implementation order
+
+## Contracts
+
+The baseline is a header-only C++20 target, `apexcloud::apexcloud`, linking Eigen only.
+`PointCloud<S>` owns compact Eigen column-major 3xN XYZ coordinates (12 bytes/point
+for float, 24 for double), without mandatory homogeneous padding. Named Eigen
+attribute matrices have N columns and arbitrary component counts. Attribute scalars
+currently use the coordinate scalar; exact uint64 timestamps and packed RGB bit
+patterns therefore need an external typed channel or future typed channel API.
+This limitation is deliberate and documented rather than hidden behind conversions.
+
+`PointCloudView<S>` is a non-owning strided Eigen map; constness is part of S.
+External AoS and SoA buffers can be exposed without copies. Owners must outlive
+views; resizing owners invalidates views. Views do not own attribute buffers.
+Raw coordinate and channel access is public for numerical interoperability;
+algorithms validate schema at their boundaries. Arbitrary channel values are not
+implicitly transformed as normals: transform changes XYZ and preserves channels.
+
+Core statistics reject nonfinite coordinates. Empty centroid/covariance is undefined
+and raises an exception; an empty bounding box is optional. Covariance is population
+covariance. KD-tree stores a coordinate snapshot to avoid dangling references and
+stale indexes after caller mutations. Distances are squared Euclidean doubles;
+neighbor results sort by distance then original index. Rebuild after source changes.
+
+I/O is intentionally strict: no PCD binary_compressed codec, mesh reconstruction,
+or implicit packed-color interpretation. See README for the supported scalar subset.
+Selection preserves attributes; voxel centroid aggregation averages numeric channels,
+which is inappropriate for categorical labels and packed colors. Use representative
+sampling when arithmetic aggregation is inappropriate.
+
+## Layout decision
+
+Keep public storage independent from a promise that one layout is universally fastest.
+`benchmarks/layout.cpp` compares compact AoS, SoA and 16-point AoSoA for streaming
+centroid and affine transform at 1K through 10M points. Compact XYZ enables a direct
+Eigen map and neighborhood operations without padding. It is the initial engineering
+baseline, subject to published measurement and broader neighborhood benchmarks.
+No AVX-specific compile flags are exported to consumers. Eigen can vectorize for the
+consumer's target; portable code remains usable on x86-64 and ARM64.
+
+## Dependency graph and milestones
+
+1. Research → core ownership/views/statistics → selection and transform.
+2. Core → strict PCD/PLY I/O, analytic tests, installable CMake package.
+3. Core → KD-tree → neighborhood filters, local geometry, clustering and ICP.
+4. Benchmark harness → layout measurements → profile-driven storage/kernel tuning.
+5. More spatial structures → descriptors/models → robust/local/global registration.
+6. Mapping/compression/reconstruction → optional Python/NumPy/ROS2/CUDA adapters.
+
+The README status table is authoritative for delivered algorithms. A milestone does
+not become implemented merely because a directory or roadmap item exists.
+
+## Performance and execution policy
+
+Start with deterministic sequential kernels. A standard-library parallel_for provides
+explicit thread count and static chunks, propagates worker exceptions and joins before
+return. Users own disjoint output ranges; thread-safe immutable KD queries are allowed.
+Avoid global thread pools and nested automatic parallelism until profiling warrants it.
+Return-by-value APIs are the convenience layer; transform in-place and reusable scratch
+paths are introduced only with alias-safe contracts and measurements.
+
+CI builds Linux/macOS/Windows, runs correctness tests, and separates ASan/UBSan from
+TSan. Hosted performance results are uploaded with metadata; no noisy hard thresholds.
+Dedicated pinned hardware and repeated baseline distributions are required before
+performance regression enforcement. External LiDAR paths are caller-supplied; no
+unlicensed dataset is bundled or downloaded automatically.
