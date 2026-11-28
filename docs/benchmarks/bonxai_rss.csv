@@ -1,0 +1,7 @@
+n,distribution,implementation,peak_rss_kib,exit_status,scope,log,timing_rows
+1000000,dense,apexcloud_hash,120432,0,full_process_including_input_setup_validation,bonxai_rss_logs/dense_apexcloud_hash.txt,3
+1000000,dense,apexcloud_hierarchical,70064,0,full_process_including_input_setup_validation,bonxai_rss_logs/dense_apexcloud_hierarchical.txt,3
+1000000,dense,bonxai,66480,0,full_process_including_input_setup_validation,bonxai_rss_logs/dense_bonxai.txt,3
+1000000,sparse,apexcloud_hash,120288,0,full_process_including_input_setup_validation,bonxai_rss_logs/sparse_apexcloud_hash.txt,3
+1000000,sparse,apexcloud_hierarchical,569348,0,full_process_including_input_setup_validation,bonxai_rss_logs/sparse_apexcloud_hierarchical.txt,3
+1000000,sparse,bonxai,338056,0,full_process_including_input_setup_validation,bonxai_rss_logs/sparse_bonxai.txt,3

@@ -1,0 +1,14 @@
+{
+  "n": 10000000,
+  "distribution": "clustered",
+  "encoding": "float32 XYZ",
+  "leaf_size": 0.5,
+  "pcl_version": "1.14.0",
+  "result": "not equivalent at specified tolerance; no speed ratio",
+  "tolerance": "Euclidean coordinate-vector error <= 1e-4 * max(1, largest absolute PCL centroid component)",
+  "command": "APEXCLOUD_VALIDATE_ONLY=1 apexcloud_bench 10000000 clustered 1",
+  "timings": "not collected for this precision-only run",
+  "binary_sha256": "76037fd03628db56fb71c75543e9b9beb65861901e61aababbb142c5346ce16f",
+  "log": "PCL voxel validation: max_coordinate_vector_error=0.0209393 mismatches=40 equivalent=0\n",
+  "pcl_template_mode": "PCL_NO_PRECOMPILE=1"
+}

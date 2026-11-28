@@ -32,5 +32,14 @@ int main(){
  auto extreme_radius=extreme_tree.radius(Eigen::Vector3d::Zero(),1.5e200);check(extreme_radius.size()==1&&extreme_radius[0].index==1);
  check(extreme_tree.radius(Eigen::Vector3d(-1e308,0,0),5e307).empty());
  PointCloud<double> tiny(2);tiny.points.setZero();tiny.points.row(0)<<3e-200,1e-200;KDTree tiny_tree(tiny);check(tiny_tree.nearest(Eigen::Vector3d::Zero())->index==1);auto tiny_hits=tiny_tree.radius(Eigen::Vector3d::Zero(),1.5e-200);check(tiny_hits.size()==1&&tiny_hits[0].index==1);
+ // Thin clouds exercise occupied-span axis selection without assuming tree layout.
+ PointCloud<double> thin(4096);for(std::size_t i=0;i<thin.size();++i)thin.points.col(i)=Eigen::Vector3d(static_cast<double>(i%64),static_cast<double>(i/64),1e-9*static_cast<double>(i%3));
+ KDTree thin_tree(thin);
+ for(int trial=0;trial<32;++trial){const Eigen::Vector3d q(trial*1.713+.013,trial*.917+.027,.039);std::vector<Neighbor> oracle;
+  for(std::size_t i=0;i<thin.size();++i)oracle.push_back({i,(thin.points.col(i)-q).squaredNorm()});
+  std::sort(oracle.begin(),oracle.end(),[](auto a,auto b){return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
+  const auto actual=thin_tree.knn(q,10);for(std::size_t j=0;j<actual.size();++j)check(actual[j].index==oracle[j].index);
+  const auto within=thin_tree.radius(q,1.5);std::size_t count=0;for(const auto&hit:oracle)if(hit.squared_distance<=2.25){check(count<within.size()&&within[count++].index==hit.index);}check(count==within.size());
+ }
  std::cout<<"spatial tests passed\n";
 }

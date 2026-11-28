@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="710" viewBox="0 0 1000 710" role="img" aria-labelledby="title desc">
+<title id="title">Measured XYZ storage kernel timings</title>
+<desc id="desc">Median runtime in milliseconds, logarithmic axes. Lower is faster. Lines connect tested point counts.</desc>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="sans-serif" fill="#172033">
+<text x="60" y="30" font-size="20">XYZ storage kernel timings</text>
+<text x="60" y="52" font-size="13">Median milliseconds; logarithmic axes; lower is faster</text>
+<line x1="620" y1="30" x2="640" y2="30" stroke="#2563eb" stroke-width="3"/>
+<text x="645" y="34" font-size="12">AoS</text>
+<line x1="730" y1="30" x2="750" y2="30" stroke="#d97706" stroke-width="3"/>
+<text x="755" y="34" font-size="12">SoA</text>
+<line x1="840" y1="30" x2="860" y2="30" stroke="#16a34a" stroke-width="3"/>
+<text x="865" y="34" font-size="12">AoSoA16</text>
+<text x="100" y="93" font-size="16">centroid</text>
+<line x1="100" y1="315.00" x2="920" y2="315.00" stroke="#e2e8f0"/>
+<text x="90" y="319.00" text-anchor="end" font-size="12">0.001 ms</text>
+<line x1="100" y1="274.00" x2="920" y2="274.00" stroke="#e2e8f0"/>
+<text x="90" y="278.00" text-anchor="end" font-size="12">0.01 ms</text>
+<line x1="100" y1="233.00" x2="920" y2="233.00" stroke="#e2e8f0"/>
+<text x="90" y="237.00" text-anchor="end" font-size="12">0.1 ms</text>
+<line x1="100" y1="192.00" x2="920" y2="192.00" stroke="#e2e8f0"/>
+<text x="90" y="196.00" text-anchor="end" font-size="12">1 ms</text>
+<line x1="100" y1="151.00" x2="920" y2="151.00" stroke="#e2e8f0"/>
+<text x="90" y="155.00" text-anchor="end" font-size="12">10 ms</text>
+<line x1="100" y1="110.00" x2="920" y2="110.00" stroke="#e2e8f0"/>
+<text x="90" y="114.00" text-anchor="end" font-size="12">100 ms</text>
+<text x="100.00" y="335" text-anchor="middle" font-size="12">1,000</text>
+<text x="305.00" y="335" text-anchor="middle" font-size="12">10,000</text>
+<text x="510.00" y="335" text-anchor="middle" font-size="12">100,000</text>
+<text x="715.00" y="335" text-anchor="middle" font-size="12">1,000,000</text>
+<text x="920.00" y="335" text-anchor="middle" font-size="12">10,000,000</text>
+<polyline points="100.00,304.80 305.00,264.43 510.00,222.75 715.00,179.70 920.00,135.42" fill="none" stroke="#2563eb" stroke-width="2"/>
+<circle cx="100.00" cy="304.80" r="4" fill="#2563eb"><title>AoS: 1,000 points, 0.001773 ms</title></circle>
+<circle cx="305.00" cy="264.43" r="4" fill="#2563eb"><title>AoS: 10,000 points, 0.017114 ms</title></circle>
+<circle cx="510.00" cy="222.75" r="4" fill="#2563eb"><title>AoS: 100,000 points, 0.177855 ms</title></circle>
+<circle cx="715.00" cy="179.70" r="4" fill="#2563eb"><title>AoS: 1,000,000 points, 1.99488 ms</title></circle>
+<circle cx="920.00" cy="135.42" r="4" fill="#2563eb"><title>AoS: 10,000,000 points, 23.9931 ms</title></circle>
+<polyline points="100.00,301.76 305.00,261.17 510.00,220.33 715.00,174.88 920.00,133.35" fill="none" stroke="#d97706" stroke-width="2"/>
+<circle cx="100.00" cy="301.76" r="4" fill="#d97706"><title>SoA: 1,000 points, 0.002104 ms</title></circle>
+<circle cx="305.00" cy="261.17" r="4" fill="#d97706"><title>SoA: 10,000 points, 0.02055 ms</title></circle>
+<circle cx="510.00" cy="220.33" r="4" fill="#d97706"><title>SoA: 100,000 points, 0.203771 ms</title></circle>
+<circle cx="715.00" cy="174.88" r="4" fill="#d97706"><title>SoA: 1,000,000 points, 2.61509 ms</title></circle>
+<circle cx="920.00" cy="133.35" r="4" fill="#d97706"><title>SoA: 10,000,000 points, 26.9521 ms</title></circle>
+<polyline points="100.00,300.97 305.00,259.56 510.00,218.50 715.00,173.00 920.00,134.64" fill="none" stroke="#16a34a" stroke-width="2"/>
+<circle cx="100.00" cy="300.97" r="4" fill="#16a34a"><title>AoSoA16: 1,000 points, 0.002199 ms</title></circle>
+<circle cx="305.00" cy="259.56" r="4" fill="#16a34a"><title>AoSoA16: 10,000 points, 0.022499 ms</title></circle>
+<circle cx="510.00" cy="218.50" r="4" fill="#16a34a"><title>AoSoA16: 100,000 points, 0.225826 ms</title></circle>
+<circle cx="715.00" cy="173.00" r="4" fill="#16a34a"><title>AoSoA16: 1,000,000 points, 2.90605 ms</title></circle>
+<circle cx="920.00" cy="134.64" r="4" fill="#16a34a"><title>AoSoA16: 10,000,000 points, 25.0587 ms</title></circle>
+<text x="510.0" y="358" text-anchor="middle" font-size="12">Point count</text>
+<text x="100" y="393" font-size="16">transform</text>
+<line x1="100" y1="615.00" x2="920" y2="615.00" stroke="#e2e8f0"/>
+<text x="90" y="619.00" text-anchor="end" font-size="12">0.001 ms</text>
+<line x1="100" y1="574.00" x2="920" y2="574.00" stroke="#e2e8f0"/>
+<text x="90" y="578.00" text-anchor="end" font-size="12">0.01 ms</text>
+<line x1="100" y1="533.00" x2="920" y2="533.00" stroke="#e2e8f0"/>
+<text x="90" y="537.00" text-anchor="end" font-size="12">0.1 ms</text>
+<line x1="100" y1="492.00" x2="920" y2="492.00" stroke="#e2e8f0"/>
+<text x="90" y="496.00" text-anchor="end" font-size="12">1 ms</text>
+<line x1="100" y1="451.00" x2="920" y2="451.00" stroke="#e2e8f0"/>
+<text x="90" y="455.00" text-anchor="end" font-size="12">10 ms</text>
+<line x1="100" y1="410.00" x2="920" y2="410.00" stroke="#e2e8f0"/>
+<text x="90" y="414.00" text-anchor="end" font-size="12">100 ms</text>
+<text x="100.00" y="635" text-anchor="middle" font-size="12">1,000</text>
+<text x="305.00" y="635" text-anchor="middle" font-size="12">10,000</text>
+<text x="510.00" y="635" text-anchor="middle" font-size="12">100,000</text>
+<text x="715.00" y="635" text-anchor="middle" font-size="12">1,000,000</text>
+<text x="920.00" y="635" text-anchor="middle" font-size="12">10,000,000</text>
+<polyline points="100.00,597.77 305.00,557.06 510.00,514.94 715.00,471.18 920.00,428.56" fill="none" stroke="#2563eb" stroke-width="2"/>
+<circle cx="100.00" cy="597.77" r="4" fill="#2563eb"><title>AoS: 1,000 points, 0.002632 ms</title></circle>
+<circle cx="305.00" cy="557.06" r="4" fill="#2563eb"><title>AoS: 10,000 points, 0.025889 ms</title></circle>
+<circle cx="510.00" cy="514.94" r="4" fill="#2563eb"><title>AoS: 100,000 points, 0.275747 ms</title></circle>
+<circle cx="715.00" cy="471.18" r="4" fill="#2563eb"><title>AoS: 1,000,000 points, 3.22004 ms</title></circle>
+<circle cx="920.00" cy="428.56" r="4" fill="#2563eb"><title>AoS: 10,000,000 points, 35.2583 ms</title></circle>
+<polyline points="100.00,614.89 305.00,567.39 510.00,512.36 715.00,464.90 920.00,432.57" fill="none" stroke="#d97706" stroke-width="2"/>
+<circle cx="100.00" cy="614.89" r="4" fill="#d97706"><title>SoA: 1,000 points, 0.001006 ms</title></circle>
+<circle cx="305.00" cy="567.39" r="4" fill="#d97706"><title>SoA: 10,000 points, 0.014494 ms</title></circle>
+<circle cx="510.00" cy="512.36" r="4" fill="#d97706"><title>SoA: 100,000 points, 0.318695 ms</title></circle>
+<circle cx="715.00" cy="464.90" r="4" fill="#d97706"><title>SoA: 1,000,000 points, 4.58035 ms</title></circle>
+<circle cx="920.00" cy="432.57" r="4" fill="#d97706"><title>SoA: 10,000,000 points, 28.1579 ms</title></circle>
+<polyline points="100.00,585.17 305.00,544.23 510.00,502.93 715.00,459.28 920.00,416.18" fill="none" stroke="#16a34a" stroke-width="2"/>
+<circle cx="100.00" cy="585.17" r="4" fill="#16a34a"><title>AoSoA16: 1,000 points, 0.005339 ms</title></circle>
+<circle cx="305.00" cy="544.23" r="4" fill="#16a34a"><title>AoSoA16: 10,000 points, 0.053231 ms</title></circle>
+<circle cx="510.00" cy="502.93" r="4" fill="#16a34a"><title>AoSoA16: 100,000 points, 0.541324 ms</title></circle>
+<circle cx="715.00" cy="459.28" r="4" fill="#16a34a"><title>AoSoA16: 1,000,000 points, 6.28193 ms</title></circle>
+<circle cx="920.00" cy="416.18" r="4" fill="#16a34a"><title>AoSoA16: 10,000,000 points, 70.6677 ms</title></circle>
+<text x="510.0" y="658" text-anchor="middle" font-size="12">Point count</text>
+</g>
+</svg>

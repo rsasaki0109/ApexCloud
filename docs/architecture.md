@@ -19,7 +19,7 @@ implicitly transformed as normals: transform changes XYZ and preserves channels.
 
 Core statistics reject nonfinite coordinates. Empty centroid/covariance is undefined
 and raises an exception; an empty bounding box is optional. Covariance is population
-covariance. KD-tree stores a coordinate snapshot to avoid dangling references and
+covariance. KD-tree selects the widest occupied axis at each median split and stores a coordinate snapshot to avoid dangling references and
 stale indexes after caller mutations. Distances are squared Euclidean doubles;
 neighbor results sort by distance then original index. Rebuild after source changes.
 
@@ -65,3 +65,19 @@ TSan. Hosted performance results are uploaded with metadata; no noisy hard thres
 Dedicated pinned hardware and repeated baseline distributions are required before
 performance regression enforcement. External LiDAR paths are caller-supplied; no
 unlicensed dataset is bundled or downloaded automatically.
+
+## Findings from the initial external comparisons
+
+The Bonxai comparison demonstrates that sparse block storage alone does not imply
+fast access: the initial hierarchical grid has neither a cached accessor nor
+pooled block allocation. At low occupancy its optional-value blocks also have a
+large memory cost. See the [measured timing and process RSS](bonxai_comparison.md).
+Accessor caching, occupancy masks and allocation policy are candidates for separate
+measured changes, not implemented capabilities implied by the current class name.
+
+The [Cloudini comparison](cloudini_comparison.md) shows that the initial APXC codec
+is a correctness baseline rather than a competitive compression backend. Complete
+stream size, encoding time and decoding time must all be optimized. Cloudini's
+entropy coding, block framing and threading options are distinct from dependency
+or license choices; the core can remain independent while optional benchmark
+adapters expose those tradeoffs.
