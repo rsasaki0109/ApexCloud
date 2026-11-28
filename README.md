@@ -39,7 +39,7 @@ See [research](docs/research.md), [architecture](docs/architecture.md) and
 
 ## Installation
 
-Requires a C++20 compiler, CMake 3.20+, Eigen 3.3+ and the platform's standard
+Requires a C++20 compiler, CMake 3.20+, Eigen 3.3+ (including 5.x) and the platform's standard
 thread library. Eigen 3.4 / GCC 13 is used for the included local measurements.
 
 ```sh
