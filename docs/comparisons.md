@@ -2,6 +2,40 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
+## Current optimization follow-up: real Boreas scan
+
+The compact voxel-key and reusable KD-query changes are measured separately from
+older synthetic results below. On 213,346 real LiDAR points, seven single-thread
+repeats after one warmup produced these medians:
+
+| Operation | ApexCloud ms | small_gicp ms | PCL ms |
+| :--- | ---: | ---: | ---: |
+| Owning snapshot/tree build plus one probe | 56.351 | 53.334 | 36.930 |
+| 256 k10 queries, convenience API | 0.984 | 0.378 | 0.359 |
+| 256 k10 queries, reusable workspace | 0.934 | — | — |
+| Voxel centroids, 0.5 m | 22.904 | 16.345 | 7.946 |
+| Voxel centroids, 2 m | 19.813 | 18.248 | 7.831 |
+
+Every measured query and every output centroid passed independent exhaustive
+validation. These are shared float32 logical XYZ inputs; PCL computes with float
+and ApexCloud/small_gicp with double. The [real-data report](lidar_evaluation.md)
+details tolerances, ownership, timing scopes and data attribution. ApexCloud still
+trails both competitors on this scan; workspace reuse alone does not close the gap.
+
+The separate, same-binary [voxel before/after experiment](voxel_sort_optimization.md)
+retains all attributes: real scan 27.631 → 21.527 ms (**1.28×**); synthetic million-point
+cases improve 1.23–1.25×. The wide-coordinate fallback slows about 4.6%.
+[Query allocation measurements](query_allocation_optimization.md) show nearest
+2 → 0 C++ allocations per query and k17 7 → 0 with a reserved workspace and Eigen's
+malloc guard. Timing gains are modest and input-dependent; real-scan nearest and
+duplicate-heavy kNN have measured regressions. All repeats and environment details
+are retained; no universal speedup is claimed.
+
+## Historical synthetic comparisons
+
+The measurements below predate the compact-key/query-workspace change. They remain
+as recorded evidence and must not be presented as current same-build rankings.
+
 ## PCL 1.14: one million uniform float32 XYZ points
 
 Leaf size 0.5, one thread, five repeats after one warmup. PCL template kernels are rebuilt with `PCL_NO_PRECOMPILE`; supporting shared libraries are distribution packages. Full coordinate outputs are compared before a pair is accepted. Timings include result consumption as documented in the full report.
