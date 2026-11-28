@@ -1,0 +1,4 @@
+# wide_record_bytes=32; compact_record_bytes=16; memory_note=record-size-only-not-RSS-or-allocation-count
+# compiler=13.3.0; C++=202002; scalar=float; threads=1; warmups=1; repeats=7; statistic=median; alternating-order; exact-full-output-validation
+dataset,points,leaf,cells,baseline_ms,compact_ms,speedup,checksum
+input-ply,213346,0.5,21806,27.630702,21.52687,1.283544798,1807743.543

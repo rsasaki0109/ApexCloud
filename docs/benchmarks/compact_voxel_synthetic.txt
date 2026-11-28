@@ -1,0 +1,7 @@
+# wide_record_bytes=32; compact_record_bytes=16; memory_note=record-size-only-not-RSS-or-allocation-count
+# compiler=13.3.0; C++=202002; scalar=float; threads=1; warmups=1; repeats=7; statistic=median; alternating-order; exact-full-output-validation
+dataset,points,leaf,cells,baseline_ms,compact_ms,speedup,checksum
+uniform-negative,1000000,0.5,939985,266.363568,217.045238,1.22722604,-24982.7637
+uniform-dense,1000000,5,8000,177.817789,143.977473,1.235038963,27.98517908
+line,1000000,0.5,200,155.265142,123.788657,1.254276004,1.112210528
+wide-fallback,1000000,1,6,119.699859,125.198196,0.9560829375,5.999999975e+12

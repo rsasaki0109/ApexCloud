@@ -1,0 +1,33 @@
+{
+  "points": 213346,
+  "bounds_min_m": [
+    -152.4860076904297,
+    -167.4286651611328,
+    -4.633956432342529
+  ],
+  "bounds_max_m": [
+    204.26858520507812,
+    163.77322387695312,
+    23.268714904785156
+  ],
+  "ply_sha256": "999463f5cdbe17009bc8b38411af5f1be59640da39ab1b0e302b8a23b1236382",
+  "source_fields": [
+    "x",
+    "y",
+    "z",
+    "intensity",
+    "ring",
+    "relative_time"
+  ],
+  "source_record": "six little-endian IEEE-754 float32 values (24 bytes)",
+  "conversion": "PLY header prepended; payload bit-for-bit unchanged; all fields finite",
+  "url": "https://boreas.s3.us-west-2.amazonaws.com/boreas-2020-11-26-13-58/lidar/1606417097502930.bin",
+  "sha256": "9158150711120daaa375a8d57363605eea46f906d7ae8d02e3a271e0d7ff5b05",
+  "source_size_bytes": 5120304,
+  "data_license": "CC-BY-4.0",
+  "attribution": "Boreas: A Multi-Season Autonomous Driving Dataset, Keenan Burnett et al., ASRL, University of Toronto",
+  "license_url": "https://github.com/utiasASRL/pyboreas/blob/8e100ff82ecd4992511da61b016398dbd230f205/DATA_LICENSE.md",
+  "format_reference_url": "https://github.com/utiasASRL/pyboreas/blob/8e100ff82ecd4992511da61b016398dbd230f205/DATA_REFERENCE.md",
+  "s3_version_id": null,
+  "immutability": "S3 URL has no version ID; SHA256 pins exact bytes and changed data is rejected"
+}

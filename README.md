@@ -19,6 +19,10 @@ The API and custom compression format are not yet stable.
 - Portable baseline code; no exported `-march=native`, mandatory AVX or CUDA.
 - Correctness before speed: analytical tests and independent brute-force oracles.
 
+Measured [external comparisons](docs/comparisons.md) include PCL, small_gicp,
+Bonxai and Cloudini. [Real LiDAR evaluation](docs/lidar_evaluation.md) uses a
+hash-pinned Boreas scan with an explicit data license.
+
 See [research](docs/research.md), [architecture](docs/architecture.md) and
 [development rules](AGENTS.md).
 
@@ -29,7 +33,7 @@ See [research](docs/research.md), [architecture](docs/architecture.md) and
 | Core | float/double PointCloud, const-safe strided PointCloudView, named component channels, bounds, compensated centroid/population covariance, affine transform, in-place/reusable-output transform, concatenate, indexed extraction | Exact heterogeneous typed channels; complete reusable-output API for all algorithms |
 | I/O | PCD ASCII/binary; PLY ASCII/binary little/big-endian readers; little-endian writers; scalar attributes | PCD binary_compressed, PCD COUNT>1, mesh preservation, packed RGB bit semantics |
 | Filtering | Exact voxel centroid, representative voxel sampling, spatial uniform sampling, index-stride sampling, seeded random sampling, pass-through, crop box, statistical/radius outlier removal, NaN/Inf removal, farthest point sampling | Bounded-memory streaming approximate voxel centroid |
-| Spatial | Exact KD-tree and real octree nearest/kNN/radius, KD batch queries, incremental spatial hash grid with stable IDs, voxel hash map, two-level sparse 8³-block voxel grid | Incremental KD/octree mutation, lock-free concurrent updates |
+| Spatial | Exact KD-tree and real octree nearest/kNN/radius, KD batch queries and reusable kNN workspace, incremental spatial hash grid with stable IDs, voxel hash map, two-level sparse 8³-block voxel grid | Incremental KD/octree mutation, lock-free concurrent updates |
 | Geometry/features | PCA, neighborhood normal/covariance-based curvature, point-to-line/plane distances, voxel occupancy change detection | FPFH, PFH, SHOT, ISS, convex hull |
 | Segmentation | Seeded plane RANSAC with TLS refinement, Euclidean clustering, DBSCAN | Generic model RANSAC, line/sphere/cylinder models, region growing, ground extraction |
 | Registration | Rigid point-to-point ICP, distance correspondence rejection, final RMSE/fitness | Point-to-plane ICP, GICP, VGICP, NDT, robust kernels, global registration |
@@ -78,6 +82,10 @@ auto normals = apexcloud::estimate_normals(filtered, 20);
 
 apexcloud::KDTree tree(filtered);
 auto neighbors = tree.knn(Eigen::Vector3f(0, 0, 0), 10);
+// For repeated queries, reserve once and reuse both result and candidate buffers.
+apexcloud::KDTree<float>::QueryWorkspace workspace;
+workspace.reserve(10);
+const auto& reused = tree.knn_into(Eigen::Vector3f(0, 0, 0), 10, workspace);
 apexcloud::write_ply("filtered.ply", filtered, apexcloud::IoEncoding::binary);
 ```
 
