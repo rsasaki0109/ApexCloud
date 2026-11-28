@@ -55,12 +55,10 @@ template<typename S> PointCloud<S> remove_nonfinite(const PointCloud<S>& c){
 }
 template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double leaf){
  detail::positive_finite(leaf,"voxel size must be positive and finite");detail::require_finite_cloud(c);
- // Contiguous records replace a tree node and growing ID vector per cell.
- // Stable sorting preserves input accumulation order within each cell.
- struct Record {detail::VoxelKey key;std::size_t index;};
- std::vector<Record> records;records.reserve(c.size());
- for(std::size_t i=0;i<c.size();++i)records.push_back({detail::voxel_key(c.points.col(i),leaf),i});
- std::stable_sort(records.begin(),records.end(),[](const Record&a,const Record&b){return a.key<b.key;});
+ // Share the reduction across compact and wide keys, preserving both the
+ // lexicographic cell order and the input accumulation order within each cell.
+ auto reduce=[&](auto& records)->PointCloud<S>{
+ std::stable_sort(records.begin(),records.end(),[](const auto&a,const auto&b){return a.key<b.key;});
  std::size_t cells=0;
  for(std::size_t i=0;i<records.size();++i)if(i==0||records[i].key!=records[i-1].key)++cells;
  PointCloud<S> out(cells);
@@ -82,6 +80,44 @@ template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double
   }
   begin=end;
  }return out;
+ };
+
+ if(c.empty()){
+  struct Record {detail::VoxelKey key;std::size_t index;};
+  std::vector<Record> records;return reduce(records);
+ }
+ // Flooring is monotonic, so six extrema suffice to find the voxel bounds.
+ // Unsigned subtraction handles spans crossing zero without signed overflow.
+ const auto lower=detail::voxel_key(c.points.rowwise().minCoeff(),leaf);
+ const auto upper=detail::voxel_key(c.points.rowwise().maxCoeff(),leaf);
+ std::array<std::uint64_t,3> extent{};
+ std::uint64_t volume=1;
+ bool compact=true;
+ for(int d=0;d<3;++d){
+  const auto span=static_cast<std::uint64_t>(upper[d])-static_cast<std::uint64_t>(lower[d]);
+  if(span==std::numeric_limits<std::uint64_t>::max()){compact=false;break;}
+  extent[d]=span+1;
+  if(volume>std::numeric_limits<std::uint64_t>::max()/extent[d]){compact=false;break;}
+  volume*=extent[d];
+ }
+ if(compact){
+  struct Record {std::uint64_t key;std::size_t index;};
+  std::vector<Record> records;records.reserve(c.size());
+  for(std::size_t i=0;i<c.size();++i){
+   const auto key=detail::voxel_key(c.points.col(i),leaf);
+   const auto x=static_cast<std::uint64_t>(key[0])-static_cast<std::uint64_t>(lower[0]);
+   const auto y=static_cast<std::uint64_t>(key[1])-static_cast<std::uint64_t>(lower[1]);
+   const auto z=static_cast<std::uint64_t>(key[2])-static_cast<std::uint64_t>(lower[2]);
+   // X is most significant to match std::array's lexicographic ordering.
+   records.push_back({(x*extent[1]+y)*extent[2]+z,i});
+  }
+  return reduce(records);
+ }
+ // Extremely sparse or wide ranges retain the full signed-coordinate key.
+ struct Record {detail::VoxelKey key;std::size_t index;};
+ std::vector<Record> records;records.reserve(c.size());
+ for(std::size_t i=0;i<c.size();++i)records.push_back({detail::voxel_key(c.points.col(i),leaf),i});
+ return reduce(records);
 }
 // Low-cost representative-per-cell variant; first input point wins each cell.
 template<typename S> PointCloud<S> approximate_voxel_downsample(const PointCloud<S>&c,double leaf){

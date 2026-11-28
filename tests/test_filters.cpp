@@ -1,10 +1,54 @@
 #include <apexcloud/filters/filters.hpp>
 #include <iostream>
+#include <map>
+#include <random>
 #include <stdexcept>
 using namespace apexcloud;
 static void check(bool ok){if(!ok)throw std::runtime_error("filter check failed");}
 template<class F>void invalid(F f){bool yes=false;try{f();}catch(const std::invalid_argument&){yes=true;}check(yes);}
+// Independent grouping oracle: a sorted map and original input IDs.
+template<typename S> void check_voxel_reference(const PointCloud<S>& cloud,double leaf){
+ std::map<std::array<std::int64_t,3>,std::vector<std::size_t>> groups;
+ for(std::size_t i=0;i<cloud.size();++i){
+  std::array<std::int64_t,3> key{};
+  for(int d=0;d<3;++d)key[d]=static_cast<std::int64_t>(std::floor(static_cast<long double>(cloud.points(d,i))/static_cast<long double>(leaf)));
+  groups[key].push_back(i);
+ }
+ const auto actual=voxel_downsample(cloud,leaf);check(actual.size()==groups.size());
+ std::size_t cell=0;
+ for(const auto& [key,ids]:groups){
+  (void)key;Eigen::Vector3d mean=Eigen::Vector3d::Zero();std::size_t n=0;
+  for(auto id:ids){++n;mean=mean*(1.0-1.0/n)+cloud.points.col(id).template cast<double>()/static_cast<double>(n);}
+  check(actual.points.col(cell)==mean.template cast<S>());
+  for(const auto& [name,channel]:cloud.attributes){
+   Eigen::VectorXd avg=Eigen::VectorXd::Zero(channel.rows());n=0;
+   for(auto id:ids){++n;avg=avg*(1.0-1.0/n)+channel.col(id).template cast<double>()/static_cast<double>(n);}
+   check(actual.attributes.at(name).col(cell)==avg.template cast<S>());
+  }++cell;
+ }
+ for(const auto& [name,channel]:cloud.attributes)check(actual.attributes.at(name).rows()==channel.rows()&&actual.attributes.at(name).cols()==static_cast<Eigen::Index>(actual.size()));
+}
+template<typename S> void voxel_properties(){
+ PointCloud<S> cloud(4096);std::mt19937 rng(812);std::uniform_real_distribution<double> random(-15,15);
+ cloud.attributes["five"].resize(5,cloud.size());cloud.attributes["zero"].resize(0,cloud.size());
+ for(std::size_t i=0;i<cloud.size();++i){for(int d=0;d<3;++d)cloud.points(d,i)=static_cast<S>(random(rng));for(int d=0;d<5;++d)cloud.attributes["five"](d,i)=static_cast<S>(random(rng));}
+ for(double leaf:{0.125,1.0,100.0})check_voxel_reference(cloud,leaf);
+ PointCloud<S> empty;empty.attributes["five"].resize(5,0);check_voxel_reference(empty,1);
+}
 int main(){
+ voxel_properties<float>();voxel_properties<double>();
+ // All coordinates are exactly representable. Cover spans exceeding INT64_MAX
+ // across zero, product overflow, exactly 2^64 cells, and compact huge keys.
+ PointCloud<double> boundaries(6);
+ const double two32=std::ldexp(1.0,32),two62=std::ldexp(1.0,62);
+ boundaries.points<<-two62,two62,-two62,two62,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0;
+ check_voxel_reference(boundaries,1);
+ boundaries.points<<0,two32-1,0,two32-1,1,1, 0,two32-1,two32-1,0,1,1, 0,0,0,0,0,0;
+ check_voxel_reference(boundaries,1); // (2^32)^2 = 2^64: wide fallback.
+ boundaries.points.row(2)=boundaries.points.row(1);check_voxel_reference(boundaries,1); // product exceeds 2^64.
+ boundaries.points.setConstant(two62);boundaries.points(0,1)=two62+1024;check_voxel_reference(boundaries,1);
+ boundaries.points.setZero();boundaries.points(0,0)=-std::ldexp(1.0,63);boundaries.points(0,1)=std::nextafter(std::ldexp(1.0,63),0.0);check_voxel_reference(boundaries,1);
+
  PointCloud<double> c(5);c.points<<0.1,0.9,1.2,-0.1,100, 0,0,0,0,0, 0,0,0,0,0;
  c.attributes["intensity"].resize(1,5);c.attributes["intensity"]<<1,3,5,7,9;
  auto v=voxel_downsample(c,1);check(v.size()==4);check(std::abs(v.points(0,1)-0.5)<1e-12);check(v.attributes.at("intensity")(0,1)==2);

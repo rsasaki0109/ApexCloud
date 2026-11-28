@@ -6,8 +6,8 @@
 #include <cmath>
 #include <numeric>
 #include <optional>
-#include <queue>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace apexcloud {
@@ -110,18 +110,31 @@ template <typename Scalar = float> class KDTree {
   }
   struct Candidate { std::size_t index; detail::ScaledSquaredDistance squared_distance; };
   struct Worse { bool operator()(const Candidate&a,const Candidate&b) const {return detail::neighbor_less(a,b);} };
-  using Heap=std::priority_queue<Candidate,std::vector<Candidate>,Worse>;
-  void search_knn(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,Heap& heap) const {
+  void search_knn(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Candidate>& heap) const {
     if(id<0) return;
     const auto& n=nodes_[id];
     Candidate candidate{n.point,detail::wide_squared_distance(points_.col(n.point),q)};
-    if(heap.size()<k) heap.push(candidate);
-    else if(detail::neighbor_less(candidate,heap.top())) {heap.pop();heap.push(candidate);}
+    if(heap.size()<k) {heap.push_back(candidate);std::push_heap(heap.begin(),heap.end(),Worse{});}
+    else if(detail::neighbor_less(candidate,heap.front())) {
+      std::pop_heap(heap.begin(),heap.end(),Worse{});heap.back()=candidate;
+      std::push_heap(heap.begin(),heap.end(),Worse{});
+    }
     const bool left_first=q[n.axis]<=points_(n.axis,n.point);
     const auto plane_distance=detail::scaled_difference_square(q[n.axis],points_(n.axis,n.point));
     search_knn(left_first?n.left:n.right,q,k,heap);
-    if(heap.size()<k || plane_distance<=heap.top().squared_distance)
+    if(heap.size()<k || plane_distance<=heap.front().squared_distance)
       search_knn(left_first?n.right:n.left,q,k,heap);
+  }
+  void search_nearest(std::ptrdiff_t id,const Eigen::Vector3d& q,Candidate& best) const {
+    if(id<0) return;
+    const auto& n=nodes_[id];
+    const Candidate candidate{n.point,detail::wide_squared_distance(points_.col(n.point),q)};
+    if(detail::neighbor_less(candidate,best)) best=candidate;
+    const bool left_first=q[n.axis]<=points_(n.axis,n.point);
+    search_nearest(left_first?n.left:n.right,q,best);
+    // Equality must visit the other branch to preserve original-index tie order.
+    if(detail::scaled_difference_square(q[n.axis],points_(n.axis,n.point))<=best.squared_distance)
+      search_nearest(left_first?n.right:n.left,q,best);
   }
   void search_radius(std::ptrdiff_t id,const Eigen::Vector3d&q,detail::ScaledSquaredDistance r2,std::vector<Candidate>& out) const {
     if(id<0) return;
@@ -134,6 +147,16 @@ template <typename Scalar = float> class KDTree {
     if(plane_distance<=r2) search_radius(left_first?n.right:n.left,q,r2,out);
   }
 public:
+  // One workspace per concurrent caller. Buffers retain capacity between queries;
+  // reserve(k) prepares allocation-free queries with at most k results. Returned
+  // references remain valid only until this workspace is reused or destroyed.
+  class QueryWorkspace {
+    friend class KDTree;
+    std::vector<Candidate> candidates_;
+    std::vector<Neighbor> results_;
+  public:
+    void reserve(std::size_t k) {candidates_.reserve(k);results_.reserve(k);}
+  };
   explicit KDTree(const PointCloud<Scalar>& cloud):points_(cloud.points.template cast<double>()) {
     if(!points_.allFinite()) throw std::invalid_argument("KDTree coordinates must be finite");
     order_.resize(static_cast<std::size_t>(points_.cols()));
@@ -142,18 +165,31 @@ public:
   }
   std::size_t size() const noexcept {return order_.size();}
   bool empty() const noexcept {return order_.empty();}
-  template<typename Derived> std::vector<Neighbor> knn(const Eigen::MatrixBase<Derived>& q,std::size_t k) const {
-    const auto v=query(q); if(k==0 || empty()) return {};
-    k=std::min(k,size()); Heap heap; search_knn(root_,v,k,heap);
-    std::vector<Neighbor> out(heap.size());
-    // The heap pops farthest first; reverse extraction preserves true-distance
-    // ordering even when the public double squared distance saturates to infinity.
+  template<typename Derived> const std::vector<Neighbor>& knn_into(
+      const Eigen::MatrixBase<Derived>& q,std::size_t k,QueryWorkspace& workspace) const {
+    const auto v=query(q);
+    auto& heap=workspace.candidates_;auto& out=workspace.results_;
+    heap.clear();out.clear();k=std::min(k,size());
+    if(k==0) return out;
+    workspace.reserve(k);search_knn(root_,v,k,heap);
+    out.resize(heap.size());
+    // Extract using scaled distances before converting to public double values.
     auto pos=out.size();
-    while(!heap.empty()){const auto h=heap.top();out[--pos]={h.index,static_cast<double>(h.squared_distance)};heap.pop();}
+    while(!heap.empty()){
+      std::pop_heap(heap.begin(),heap.end(),Worse{});const auto h=heap.back();heap.pop_back();
+      out[--pos]={h.index,static_cast<double>(h.squared_distance)};
+    }
     return out;
   }
+  template<typename Derived> std::vector<Neighbor> knn(const Eigen::MatrixBase<Derived>& q,std::size_t k) const {
+    QueryWorkspace workspace;knn_into(q,k,workspace);return std::move(workspace.results_);
+  }
   template<typename Derived> std::optional<Neighbor> nearest(const Eigen::MatrixBase<Derived>&q) const {
-    auto out=knn(q,1); if(out.empty()) return std::nullopt;return out.front();
+    const auto v=query(q);if(empty())return std::nullopt;
+    const auto point=nodes_[root_].point;
+    Candidate best{point,detail::wide_squared_distance(points_.col(point),v)};
+    search_nearest(root_,v,best);
+    return Neighbor{best.index,static_cast<double>(best.squared_distance)};
   }
   // Radius is an ordinary (unsquared) distance. Boundary points are included.
   template<typename Derived> std::vector<Neighbor> radius(const Eigen::MatrixBase<Derived>&q,double r) const {
