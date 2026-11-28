@@ -50,6 +50,22 @@ int main() {
     for(const auto& text:{std::string("ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nend_header\n1 2\n"),big+"short",std::string("ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nproperty list uchar int indices\nend_header\n1 2 3 255 0\n")}) {
       s.text("malformed.ply",text);rejects([&]{(void)apexcloud::read_ply(s.file("malformed.ply"));});
     }
+    // Vendor-specific ASCII NaN spellings are accepted on every platform;
+    // writers emit a stable spelling instead of inheriting the standard library.
+    for(const auto& token:{"-nan(ind)","nan(snan)","+NAN(payload_42)","nan()"}) {
+      s.text("vendor.pcd","VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nWIDTH 1\nHEIGHT 1\nPOINTS 1\nDATA ascii\n"+std::string(token)+" 1 2\n");
+      check(std::isnan(apexcloud::read_pcd(s.file("vendor.pcd")).points(0,0)),"vendor NaN PCD");
+      s.text("vendor.ply","ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n"+std::string(token)+" 1 2\n");
+      check(std::isnan(apexcloud::read_ply(s.file("vendor.ply")).points(0,0)),"vendor NaN PLY");
+    }
+    for(const auto&token:{"nan(foo$)","nan(ind", "nan)"}) {
+      std::istringstream value(token);rejects([&]{(void)apexcloud::io_detail::number(value,{'F',4},false);});
+    }
+    std::ostringstream special;
+    apexcloud::io_detail::put(special,-std::numeric_limits<float>::quiet_NaN(),false);special<<' ';
+    apexcloud::io_detail::put(special,std::numeric_limits<float>::infinity(),false);special<<' ';
+    apexcloud::io_detail::put(special,-std::numeric_limits<float>::infinity(),false);
+    check(special.str()=="-nan inf -inf","canonical nonfinite output");
     // A zero-length list at EOF is valid.
     s.text("zero.ply","ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nproperty list uchar int empty\nend_header\n1 2 3 0");check(apexcloud::read_ply(s.file("zero.ply")).size()==1,"zero list at EOF");
     std::cout<<"IO tests passed\n";return 0;
