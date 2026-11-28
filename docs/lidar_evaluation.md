@@ -136,3 +136,9 @@ and separate [raw external CSV](benchmarks/kdtree_leaf_lidar_boreas.csv).
 probe distribution, so their absolute times are not interchangeable with k10 here.
 The data license, fixture and external-adapter validation/precision contracts are
 unchanged. Old results remain available rather than being silently overwritten.
+
+The subsequent distance/candidate-kernel follow-up is now the current section of
+[the comparison overview](comparisons.md). Its separate
+[external raw CSV](benchmarks/kdtree_kernel_lidar_boreas.csv) retains the same fixture,
+precision and validation contracts. Its larger 10K-probe before/after experiment
+is reported separately and does not replace this adapter's 256-query contract.

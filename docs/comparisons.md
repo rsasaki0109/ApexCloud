@@ -2,7 +2,61 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: contiguous KD-tree bucket leaves
+## Current: distance and candidate-update kernels
+
+The 16-point leaf layout is unchanged. Ordinary squared distances defer coordinate
+scaling/equality work to the zero/nonfinite-square path, retaining the previous
+scaled-distance fallback. kNN replaces its worst candidate with one downward heap
+sift. Float inputs still convert to double before subtraction; accumulation order
+and distance/index tie rules are unchanged.
+
+The same-binary [kernel experiment](kdtree_kernel_optimization.md) freezes
+`4d935ba` and compares every query's complete outputs exactly. The first 1,000-query
+run showed improvements plus regressions in uniform nearest and thin-cloud k10.
+A separate 10,000-query sensitivity run extends the same seeded probes and uses
+radius 0. Results below are its Boreas medians over seven single-thread repeats:
+
+| Prebuilt tree, 10,000 queries | Previous ms | Current ms | Previous / current |
+| :--- | ---: | ---: | ---: |
+| nearest | 6.715 | 6.622 | 1.014× |
+| kNN1, reserved workspace | 7.787 | 6.918 | 1.126× |
+| kNN10, reserved workspace | 30.615 | 25.877 | 1.183× |
+| kNN17, reserved workspace | 44.486 | 37.619 | 1.183× |
+| kNN64, reserved workspace | 153.688 | 132.385 | 1.161× |
+
+This supports modest multi-neighbor gains on the recorded workload. Nearest timing
+ranges overlap substantially: no stable meaningful nearest speedup is claimed.
+Initial regressions remain in the full report; samples from different batch sizes
+are not pooled. Construction is unchanged and measured as a noise control. Both
+kernel changes are evaluated together, so their individual contributions are not
+isolated. C++ allocation counts remain zero for nearest and reserved kNN, with
+Eigen's malloc guard active. No RSS or hardware-counter result is claimed.
+
+The separate current external k10 adapter uses the established shared float32
+logical XYZ/query coordinates and its original 256-probe workload:
+
+| Current Boreas query adapter | Median ms / 256 queries |
+| :--- | ---: |
+| ApexCloud convenience API | 0.686 |
+| ApexCloud reserved workspace | 0.563 |
+| small_gicp fixed result buffers | 0.486 |
+| PCL reused result vectors | 0.421 |
+
+PCL/small_gicp search remains faster in this run. Internal precision and output
+handling differ as documented in [the real-data contract](lidar_evaluation.md).
+These probes differ from the kernel experiment; their absolute times must not be
+interchanged. [Current external raw data](benchmarks/kdtree_kernel_lidar_boreas.csv),
+[commands](benchmarks/kdtree_kernel_commands.json) and
+[environment/source/binary hashes](benchmarks/kdtree_kernel_environment.json) are retained.
+
+The current 100K-point known-transform ICP run reports **202.740 ms ApexCloud SVD**
+and **239.930 ms small_gicp LM**, both four outer iterations, fitness 1 and final NN
+RMSE below 1e-14. Different solvers/stopping/native metrics make this a matched-objective
+experiment, not identical algorithms or a paired before/after ICP result.
+[Current ICP samples](benchmarks/kdtree_kernel_icp.csv) and
+[conditions](benchmarks/kdtree_kernel_icp_environment.json) preserve these limits.
+
+## Earlier contiguous KD-tree bucket leaves
 
 The default KD-tree now scans contiguous leaves of up to 16 points. The same-binary
 [before/after experiment](kdtree_leaf_optimization.md) freezes the preceding

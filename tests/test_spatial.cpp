@@ -13,7 +13,7 @@ int main(){
  for(int trial=0;trial<100;++trial){Eigen::Vector3d q(dist(rng),dist(rng),dist(rng));
   std::vector<Neighbor> expected;for(std::size_t i=0;i<c.size();++i)expected.push_back({i,(c.points.col(i)-q).squaredNorm()});
   std::sort(expected.begin(),expected.end(),[](auto a,auto b){return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
-  for(auto k:{std::size_t(0),std::size_t(1),std::size_t(17),std::size_t(1200)}){
+  for(auto k:{std::size_t(0),std::size_t(1),std::size_t(2),std::size_t(3),std::size_t(4),std::size_t(7),std::size_t(10),std::size_t(17),std::size_t(64),std::size_t(1200)}){
    auto actual=tree.knn(q,k);const auto& reused=tree.knn_into(q,k,workspace);check(reused.size()==actual.size());for(std::size_t j=0;j<actual.size();++j){check(reused[j].index==actual[j].index);check(reused[j].squared_distance==actual[j].squared_distance);}
    check(actual.size()==std::min(k,c.size()));for(std::size_t i=0;i<actual.size();++i){check(actual[i].index==expected[i].index);check(std::abs(actual[i].squared_distance-expected[i].squared_distance)<1e-11);}}
   const auto closest=tree.nearest(q);check(closest&&closest->index==expected[0].index);check(std::abs(closest->squared_distance-expected[0].squared_distance)<1e-11);
@@ -85,6 +85,34 @@ int main(){
   for(std::size_t i=0;i<hits.size();++i)check(hits[i].index==i&&hits[i].squared_distance==0);
   const auto radius=coincident_tree.radius(q,0);check(radius.size()==257);
   for(std::size_t i=0;i<radius.size();++i)check(radius[i].index==i);
+ }
+ // Float inputs must be promoted before subtracting, including opposite extremes.
+ for(const auto& pair:std::vector<std::pair<Eigen::Vector3f,Eigen::Vector3f>>{
+     {Eigen::Vector3f(.1f,.3f,.7f),Eigen::Vector3f(-.7f,.2f,-.1f)},
+     {Eigen::Vector3f::Constant(std::numeric_limits<float>::max()),Eigen::Vector3f::Constant(-std::numeric_limits<float>::max())}}){
+  double expected=0;
+  for(int d=0;d<3;++d){const double delta=double(pair.first[d])-double(pair.second[d]);expected+=delta*delta;}
+  const auto actual=detail::wide_squared_distance(pair.first,pair.second);check(double(actual)==expected);
+ }
+ // Analytic ranks remain meaningful even when public squared distances are 0/Inf.
+ for(double scale:{1e-300,1e-200,1e-160,1e-155,1e-100,1.,1e100,1e150,1e153,1e160,1e200,1e300}){
+  PointCloud<double> scaled(257);scaled.points.setZero();
+  for(std::size_t i=0;i<scaled.size();++i)scaled.points(0,i)=(int(i%65)-32)*scale;
+  for(std::size_t leaf:{1,16}){
+   KDTree scaled_tree(scaled,leaf);
+   for(double offset:{0.,.125}){
+    const Eigen::Vector3d q(offset*scale,0,0);std::vector<std::size_t> rank(scaled.size());std::iota(rank.begin(),rank.end(),0);
+    auto displacement=[&](std::size_t i){return std::abs(double(int(i%65)-32)-offset);};
+    std::sort(rank.begin(),rank.end(),[&](auto a,auto b){return displacement(a)<displacement(b)||(displacement(a)==displacement(b)&&a<b);});
+    check(scaled_tree.nearest(q)->index==rank[0]);
+    for(std::size_t k:{1,2,3,4,7,8,10,17,64,256,300}){
+     const auto& hits=scaled_tree.knn_into(q,k,workspace);check(hits.size()==std::min(k,rank.size()));
+     for(std::size_t i=0;i<hits.size();++i)check(hits[i].index==rank[i]);
+    }
+    const auto hits=scaled_tree.radius(q,4*scale);std::size_t found=0;
+    for(auto i:rank)if(displacement(i)<=4){check(found<hits.size()&&hits[found++].index==i);}check(found==hits.size());
+   }
+  }
  }
  std::cout<<"spatial tests passed\n";
 }
