@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <queue>
 #include <apexcloud/spatial/kdtree.hpp>
 #include <array>
 
