@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <apexcloud/core/cloud.hpp>
+#include <apexcloud/spatial/kdtree.hpp>
+#include <algorithm>
+#include <array>
+#include <numeric>
+#include <vector>
+#include <cstdint>
+#include <limits>
+#include <unordered_set>
+#include <unordered_map>
+#include <random>
+
+namespace apexcloud {
+namespace detail {
+template<typename S> void validate_channels(const PointCloud<S>&c) {
+ for(const auto& entry:c.attributes)if(entry.second.cols()!=c.points.cols())
+  throw std::invalid_argument("attribute column count must match cloud");
+}
+template<typename S> void require_finite_cloud(const PointCloud<S>&c) {
+ validate_channels(c); if(!c.points.allFinite())throw std::invalid_argument("coordinates must be finite; use remove_nonfinite first");
+}
+inline void positive_finite(double x,const char*msg){if(!std::isfinite(x)||x<=0)throw std::invalid_argument(msg);}
+using VoxelKey=std::array<std::int64_t,3>;
+template<typename Derived> VoxelKey voxel_key(const Eigen::MatrixBase<Derived>&p,double leaf){
+ VoxelKey key{};
+ for(int d=0;d<3;++d){
+  const long double x=std::floor(static_cast<long double>(p[d])/static_cast<long double>(leaf));
+  // Upper bound is exclusive to avoid rounding INT64_MAX upward.
+  const long double limit=std::ldexp(1.0L,63);
+  if(!std::isfinite(x)||x < -limit || x >= limit)throw std::overflow_error("voxel coordinate exceeds int64 range");
+  key[d]=static_cast<std::int64_t>(x);
+ }return key;
+}
+struct FilterVoxelHash {
+  std::size_t operator()(const VoxelKey&key)const noexcept{
+   // Mix full signed coordinates before combining; adjacent grid cells otherwise
+   // cluster badly with identity integer hashes and common bucket policies.
+   std::uint64_t h=0;
+   for(auto coordinate:key){
+    auto x=static_cast<std::uint64_t>(coordinate)+0x9e3779b97f4a7c15ULL;
+    x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;x=(x^(x>>27))*0x94d049bb133111ebULL;x^=x>>31;
+    h^=x+0x9e3779b97f4a7c15ULL+(h<<6)+(h>>2);
+   }return static_cast<std::size_t>(h);
+  }
+ };
+
+}
+// Every selection filter preserves all attribute channels and their input order.
+template<typename S> PointCloud<S> remove_nonfinite(const PointCloud<S>& c){
+ detail::validate_channels(c);std::vector<std::size_t> ids;
+ for(std::size_t i=0;i<c.size();++i)if(c.points.col(i).allFinite())ids.push_back(i);
+ return extract_indices(c,ids);
+}
+template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double leaf){
+ detail::positive_finite(leaf,"voxel size must be positive and finite");detail::require_finite_cloud(c);
+ // Contiguous records replace a tree node and growing ID vector per cell.
+ // Stable sorting preserves input accumulation order within each cell.
+ struct Record {detail::VoxelKey key;std::size_t index;};
+ std::vector<Record> records;records.reserve(c.size());
+ for(std::size_t i=0;i<c.size();++i)records.push_back({detail::voxel_key(c.points.col(i),leaf),i});
+ std::stable_sort(records.begin(),records.end(),[](const Record&a,const Record&b){return a.key<b.key;});
+ std::size_t cells=0;
+ for(std::size_t i=0;i<records.size();++i)if(i==0||records[i].key!=records[i-1].key)++cells;
+ PointCloud<S> out(cells);
+ Eigen::Index max_rows=0;
+ for(const auto& [name,channel]:c.attributes){out.attributes[name].resize(channel.rows(),cells);max_rows=std::max(max_rows,channel.rows());}
+ Eigen::VectorXd attribute_scratch(max_rows);
+ std::size_t j=0;
+ for(std::size_t begin=0;begin<records.size();++j){
+  auto end=begin+1;while(end<records.size()&&records[end].key==records[begin].key)++end;
+  Eigen::Vector3d mean=Eigen::Vector3d::Zero();
+  // Incremental mean avoids overflow in a sum of large finite coordinates.
+  std::size_t n=0;
+  for(auto k=begin;k<end;++k){++n;mean=mean*(1.0-1.0/n)+c.points.col(records[k].index).template cast<double>()/static_cast<double>(n);}
+  out.points.col(j)=mean.template cast<S>();
+  for(const auto& [name,channel]:c.attributes){
+   auto avg=attribute_scratch.head(channel.rows());avg.setZero();n=0;
+   for(auto k=begin;k<end;++k){++n;avg=avg*(1.0-1.0/n)+channel.col(records[k].index).template cast<double>()/static_cast<double>(n);}
+   out.attributes[name].col(j)=avg.template cast<S>();
+  }
+  begin=end;
+ }return out;
+}
+// Low-cost representative-per-cell variant; first input point wins each cell.
+template<typename S> PointCloud<S> approximate_voxel_downsample(const PointCloud<S>&c,double leaf){
+ detail::positive_finite(leaf,"voxel size must be positive and finite");detail::require_finite_cloud(c);
+ std::unordered_set<detail::VoxelKey,detail::FilterVoxelHash> seen;seen.reserve(c.size());std::vector<std::size_t> ids;ids.reserve(c.size());
+ for(std::size_t i=0;i<c.size();++i)if(seen.emplace(detail::voxel_key(c.points.col(i),leaf)).second)ids.push_back(i);
+ return extract_indices(c,ids);
+}
+// Spatial grid sampling: radius is the cubic cell side length, rather than a
+// guaranteed pairwise separation. Keep the point nearest each cell center; ties
+// choose the first input point. Return selected records in input order, preserving
+// every attribute. This API does not claim bitwise equivalence to PCL sampling.
+template<typename S> PointCloud<S> uniform_sampling(const PointCloud<S>&c,double radius){
+ detail::positive_finite(radius,"sampling cell size must be positive and finite");detail::require_finite_cloud(c);
+ struct Candidate{std::size_t index;long double squared_distance;};
+ std::unordered_map<detail::VoxelKey,Candidate,detail::FilterVoxelHash> cells;cells.reserve(c.size());
+ for(std::size_t i=0;i<c.size();++i){
+  const auto key=detail::voxel_key(c.points.col(i),radius);
+  // Compare normalized distances to avoid overflow from squaring huge cells.
+  long double distance=0;
+  for(int d=0;d<3;++d){
+   const long double scaled=static_cast<long double>(c.points(d,i))/static_cast<long double>(radius);
+   const long double delta=scaled-std::floor(scaled)-0.5L;distance+=delta*delta;
+  }
+  auto [where,inserted]=cells.emplace(key,Candidate{i,distance});
+  if(!inserted&&distance<where->second.squared_distance)where->second={i,distance};
+ }
+ std::vector<std::size_t> ids;ids.reserve(cells.size());
+ for(const auto& entry:cells)ids.push_back(entry.second.index);
+ std::sort(ids.begin(),ids.end());return extract_indices(c,ids);
+}
+// Keep every stride-th input record, independent of its coordinates.
+template<typename S> PointCloud<S> stride_sampling(const PointCloud<S>&c,std::size_t stride){
+ detail::validate_channels(c);if(stride==0)throw std::invalid_argument("stride must be positive");
+ std::vector<std::size_t> ids;for(std::size_t i=0;i<c.size();){ids.push_back(i);if(c.size()-i<=stride)break;i+=stride;}
+ return extract_indices(c,ids);
+}
+template<typename S> PointCloud<S> random_sampling(const PointCloud<S>&c,std::size_t count,std::uint64_t seed=0){
+ detail::validate_channels(c);std::vector<std::size_t> ids(c.size());std::iota(ids.begin(),ids.end(),std::size_t{0});
+ std::mt19937_64 rng(seed);std::shuffle(ids.begin(),ids.end(),rng);ids.resize(std::min(count,c.size()));
+ std::sort(ids.begin(),ids.end());return extract_indices(c,ids);
+}
+template<typename S> PointCloud<S> pass_through(const PointCloud<S>&c,int axis,double lower,double upper){
+ detail::validate_channels(c);
+ if(axis<0||axis>2||!std::isfinite(lower)||!std::isfinite(upper)||lower>upper)throw std::invalid_argument("invalid pass-through bounds");
+ std::vector<std::size_t> ids;for(std::size_t i=0;i<c.size();++i)if(c.points.col(i).allFinite()&&c.points(axis,i)>=lower&&c.points(axis,i)<=upper)ids.push_back(i);
+ return extract_indices(c,ids);
+}
+template<typename S,typename A,typename B> PointCloud<S> crop_box(const PointCloud<S>&c,const Eigen::MatrixBase<A>&lower,const Eigen::MatrixBase<B>&upper){
+ detail::validate_channels(c);
+ if(lower.size()!=3||upper.size()!=3||!lower.allFinite()||!upper.allFinite())throw std::invalid_argument("box bounds must have three finite coordinates");
+ Eigen::Vector3d lo,hi;for(int d=0;d<3;++d){lo[d]=lower.derived().coeff(d);hi[d]=upper.derived().coeff(d);if(lo[d]>hi[d])throw std::invalid_argument("box lower bound exceeds upper");}
+ std::vector<std::size_t> ids;for(std::size_t i=0;i<c.size();++i)if(c.points.col(i).allFinite()&&(c.points.col(i).template cast<double>().array()>=lo.array()).all()&&(c.points.col(i).template cast<double>().array()<=hi.array()).all())ids.push_back(i);
+ return extract_indices(c,ids);
+}
+// min_neighbors excludes the query point itself, but includes other coincident points.
+template<typename S> PointCloud<S> radius_outlier_removal(const PointCloud<S>&c,double radius,std::size_t min_neighbors){
+ detail::require_finite_cloud(c);if(!std::isfinite(radius)||radius<0)throw std::invalid_argument("radius must be finite and nonnegative");
+ KDTree tree(c);std::vector<std::size_t> ids;
+ for(std::size_t i=0;i<c.size();++i){auto hits=tree.radius(c.points.col(i),radius);if(hits.size()-1>=min_neighbors)ids.push_back(i);}
+ return extract_indices(c,ids);
+}
+// Threshold = global mean of neighbor distances + multiplier * population deviation.
+template<typename S> PointCloud<S> statistical_outlier_removal(const PointCloud<S>&c,std::size_t k,double multiplier=1.0){
+ detail::require_finite_cloud(c);
+ if(k==0||!std::isfinite(multiplier)||multiplier<0)throw std::invalid_argument("k must be positive and multiplier nonnegative finite");
+ if(c.size()<=1)return c;
+ const auto actual=std::min(k,c.size()-1);KDTree tree(c);std::vector<double> means(c.size());
+ double mean=0;
+ for(std::size_t i=0;i<c.size();++i){auto hits=tree.knn(c.points.col(i),actual+1);double sum=0;std::size_t n=0;
+  for(const auto&h:hits)if(h.index!=i&&n<actual){sum+=std::sqrt(h.squared_distance);++n;}
+  means[i]=sum/static_cast<double>(actual);mean+=means[i]/static_cast<double>(c.size());}
+ double variance=0;for(auto d:means)variance+=(d-mean)*(d-mean)/static_cast<double>(c.size());
+ const double threshold=mean+multiplier*std::sqrt(variance);std::vector<std::size_t> ids;
+ for(std::size_t i=0;i<c.size();++i)if(means[i]<=threshold)ids.push_back(i);
+ return extract_indices(c,ids);
+}
+// Greedy farthest traversal, starting at the supplied index. O(N * count).
+template<typename S> PointCloud<S> farthest_point_sampling(const PointCloud<S>&c,std::size_t count,std::size_t start_index=0){
+ detail::require_finite_cloud(c);count=std::min(count,c.size());
+ if(count==0)return extract_indices(c,{});
+ if(start_index>=c.size())throw std::out_of_range("start index exceeds cloud size");
+ std::vector<double> closest(c.size(),std::numeric_limits<double>::infinity());std::vector<bool> used(c.size(),false);std::vector<std::size_t> ids;ids.reserve(count);auto current=start_index;
+ for(std::size_t j=0;j<count;++j){ids.push_back(current);used[current]=true;
+  for(std::size_t i=0;i<c.size();++i)closest[i]=std::min(closest[i],(c.points.col(i).template cast<double>()-c.points.col(current).template cast<double>()).squaredNorm());
+  std::size_t best=c.size();for(std::size_t i=0;i<c.size();++i)if(!used[i]&&(best==c.size()||closest[i]>closest[best]))best=i;
+  current=best;
+ }return extract_indices(c,ids);
+}
+} // namespace apexcloud

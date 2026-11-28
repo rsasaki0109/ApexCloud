@@ -1,0 +1,21 @@
+name: benchmark artifacts
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libeigen3-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAPEXCLOUD_BUILD_BENCHMARKS=ON
+      - run: cmake --build build --parallel 2
+      - run: ctest --test-dir build --output-on-failure
+      - run: python3 benchmarks/run.py --build build --output results --sizes 1000 10000 100000 --threads 1 2
+      - run: ./build/apexcloud_layout 1000 10000 100000 > results/layout.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: results/
+# Timings are informational. Hosted-runner variance is not a failure threshold.
