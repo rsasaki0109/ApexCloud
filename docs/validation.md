@@ -66,10 +66,37 @@ passed Linux, macOS, ASan/UBSan and TSan. Windows reached tests but failed ASCII
 on MSVC's `-nan(ind)` spelling. ASCII writers now emit canonical NaN/Inf text;
 readers also accept validated NaN payload spellings. Release and sanitizer IO
 tests passed locally. The [new code CI run](https://github.com/rsasaki0109/ApexCloud/actions/runs/46137888338)
-is queued at the time of this record; its final remote results are not claimed.
+subsequently passed Windows, Linux, macOS, ASan/UBSan and TSan. Its Windows job
+also built the benchmark adapters and installed consumer successfully.
 
 The same optimized code passed all 12 Release suites against official Eigen 5.0.1
 (0.18 s). Every public header compiled independently as C++20. A fresh install
 and separate `find_package(ApexCloud)` consumer configured, built and passed its
 pipeline test. All five sequential measurement commands exited successfully with
 empty stderr; raw logs, executable/source hashes and command lines are retained.
+
+## Contiguous KD bucket leaves
+
+The default16 bucket tree and configurable leaves passed all 12 GCC 13.3 Release
+suites (0.15 s), all 12 ASan/UBSan suites (4.28 s), and all 12 official Eigen 5.0.1
+Release suites (0.14 s). A fresh installation rebuilt and passed the external
+pipeline consumer. The spatial suite also passed `-mlong-double-64`; the KD header
+compiled independently with `-Wall -Wextra -Wpedantic` without diagnostics.
+New tests cover leaf sizes1/2/3/8/16/32/SIZE_MAX; empty and boundary counts;
+all-coincident points across many leaves; invalid zero leaf size; extreme scaled
+distances; exact tie indices; all-neighbor kNN and radius results.
+
+The same-binary baseline freezes `67cd66a`. Every timed synthetic/Boreas probe's
+complete nearest, k17 and radius outputs match the old tree exactly, including
+original indices and double distances. The first32 probes per fixture and leaf
+also pass independent full-scan/sort checks. All five sequential measurement
+commands exit0 with empty stderr. Raw per-repeat data, binary/source hashes,
+reproducible summary generation and the duplicate-heavy build regression are in
+[the leaf report](kdtree_leaf_optimization.md). Allocation/Eigen malloc checks still
+report zero for nearest and reserved kNN on the complete Boreas scan.
+
+The current external Boreas adapter passes every query/voxel oracle check for
+ApexCloud, PCL and small_gicp. The 100K known-transform ICP rerun passes all common
+accuracy checks for both distinct solvers. The prior code revision's cross-platform
+CI success above does not imply remote results for these new bucket-leaf changes;
+new CI remains to run after the push.

@@ -2,7 +2,55 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current optimization follow-up: real Boreas scan
+## Current: contiguous KD-tree bucket leaves
+
+The default KD-tree now scans contiguous leaves of up to 16 points. The same-binary
+[before/after experiment](kdtree_leaf_optimization.md) freezes the preceding
+`67cd66a` tree and checks every measured query's original indices and distances
+exactly. On the 213,346-point Boreas scan:
+
+| Operation | Previous tree ms | Bucket tree ms | Previous / bucket |
+| :--- | ---: | ---: | ---: |
+| Construction, including coordinate reorder | 64.691 | 47.724 | 1.36× |
+| 1,000 nearest queries | 1.888 | 1.030 | 1.83× |
+| 1,000 k17 queries, reserved workspace | 11.040 | 6.195 | 1.78× |
+| 1,000 radius queries, radius 0.5 m | 228.527 | 171.602 | 1.33× |
+
+Query medians use seven repetitions; construction uses three, all after warmup.
+Million-point synthetic query results also improve, but duplicate-heavy construction
+regresses 13.8%. Leaves 8/16/32 expose different build/query tradeoffs; 16 is an
+intermediate default, not a claim of an optimal value for every dataset. Allocation
+checks retain zero C++ allocations for nearest and reserved kNN, with Eigen's malloc
+guard active. Snapshot reordering temporarily holds another XYZ matrix; no RSS claim.
+
+A separate current external run uses the unchanged float32 logical XYZ/query inputs
+and ownership/precision contracts in [the real-data report](lidar_evaluation.md).
+These query probes and k differ from the before/after experiment above.
+
+| Current Boreas operation | ApexCloud ms | small_gicp ms | PCL ms |
+| :--- | ---: | ---: | ---: |
+| Owning snapshot/build plus probe | 49.882 | 68.892 | 40.144 |
+| 256 k10 queries, convenience API | 0.788 | 0.431 | 0.437 |
+| 256 k10 queries, reserved workspace | 0.745 | — | — |
+| Voxel centroids, 0.5 m | 19.162 | 17.164 | 7.885 |
+
+Search still trails both external implementations; construction is faster than
+small_gicp in this run but slower than PCL. Voxel code did not change in this phase;
+new elapsed times are a repeat observation, not evidence of a voxel optimization.
+Shared-host frequency/cache effects remain visible. See [raw current external data](benchmarks/kdtree_leaf_lidar_boreas.csv),
+[all commands](benchmarks/kdtree_leaf_commands.json) and
+[environment/source/binary hashes](benchmarks/kdtree_leaf_environment.json).
+
+The same current build also runs the existing known-transform, 100K-point ICP
+experiment: **233.351 ms ApexCloud SVD**, **259.801 ms small_gicp LM**, both four
+outer iterations, fitness 1, final NN RMSE below 1e-14. These are different solvers
+for a matched objective, with different stopping/native metric work; this is not
+an identical-algorithm ranking or a paired before/after ICP experiment. The common
+accuracy checks pass. [Current ICP samples](benchmarks/kdtree_leaf_icp.csv),
+[current ICP conditions](benchmarks/kdtree_leaf_icp_environment.json) and
+[solver/fairness details](small_gicp_comparison.md) are retained.
+
+## Earlier compact-key/query-workspace phase: real Boreas scan
 
 The compact voxel-key and reusable KD-query changes are measured separately from
 older synthetic results below. On 213,346 real LiDAR points, seven single-thread

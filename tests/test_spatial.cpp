@@ -35,15 +35,15 @@ int main(){
  check(tree.batch_knn(Eigen::Matrix<double,3,2>::Zero(),2).size()==2);
  check(tree.batch_radius(Eigen::Matrix<double,3,2>::Zero(),2).size()==2);
  invalid([&]{tree.batch_knn(Eigen::MatrixXd::Zero(2,3),1);});
- PointCloud<double> extremes(3);extremes.points.setZero();extremes.points.row(0)<<1e308,1e200,2e200;KDTree extreme_tree(extremes);
+ PointCloud<double> extremes(3);extremes.points.setZero();extremes.points.row(0)<<1e308,1e200,2e200;KDTree extreme_tree(extremes,1);
  check(extreme_tree.nearest(Eigen::Vector3d::Zero())->index==1);
  const auto& extreme_reused=extreme_tree.knn_into(Eigen::Vector3d::Zero(),3,workspace);check(extreme_reused[0].index==1&&extreme_reused[1].index==2&&extreme_reused[2].index==0);
  auto extreme_radius=extreme_tree.radius(Eigen::Vector3d::Zero(),1.5e200);check(extreme_radius.size()==1&&extreme_radius[0].index==1);
  check(extreme_tree.radius(Eigen::Vector3d(-1e308,0,0),5e307).empty());
- PointCloud<double> tiny(2);tiny.points.setZero();tiny.points.row(0)<<3e-200,1e-200;KDTree tiny_tree(tiny);check(tiny_tree.nearest(Eigen::Vector3d::Zero())->index==1);auto tiny_hits=tiny_tree.radius(Eigen::Vector3d::Zero(),1.5e-200);check(tiny_hits.size()==1&&tiny_hits[0].index==1);
+ PointCloud<double> tiny(2);tiny.points.setZero();tiny.points.row(0)<<3e-200,1e-200;KDTree tiny_tree(tiny,1);check(tiny_tree.nearest(Eigen::Vector3d::Zero())->index==1);auto tiny_hits=tiny_tree.radius(Eigen::Vector3d::Zero(),1.5e-200);check(tiny_hits.size()==1&&tiny_hits[0].index==1);
  // Symmetric ties must visit both branches even when public squares saturate.
  for(double scale:{1.0,1e200,1e-200}){
-  PointCloud<double> symmetric(4);symmetric.points.setZero();symmetric.points.row(0)<<scale,-scale,scale,-scale;KDTree symmetric_tree(symmetric);
+  PointCloud<double> symmetric(4);symmetric.points.setZero();symmetric.points.row(0)<<scale,-scale,scale,-scale;KDTree symmetric_tree(symmetric,1);
   check(symmetric_tree.nearest(Eigen::Vector3d::Zero())->index==0);
   const auto& result=symmetric_tree.knn_into(Eigen::Vector3d::Zero(),4,workspace);
   for(std::size_t i=0;i<4;++i)check(result[i].index==i);
@@ -56,6 +56,35 @@ int main(){
   std::sort(oracle.begin(),oracle.end(),[](auto a,auto b){return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
   const auto actual=thin_tree.knn(q,10);for(std::size_t j=0;j<actual.size();++j)check(actual[j].index==oracle[j].index);
   const auto within=thin_tree.radius(q,1.5);std::size_t count=0;for(const auto&hit:oracle)if(hit.squared_distance<=2.25){check(count<within.size()&&within[count++].index==hit.index);}check(count==within.size());
+ }
+ // Exercise both sides of every bucket boundary and caller-selected leaf sizes.
+ for(std::size_t n:{0,1,7,8,9,15,16,17,31,32,33,127,257}){
+  PointCloud<double> bucket_cloud(n);
+  for(std::size_t i=0;i<n;++i)bucket_cloud.points.col(i)=Eigen::Vector3d(dist(rng),dist(rng),dist(rng));
+  if(n>1)bucket_cloud.points.col(n-1)=bucket_cloud.points.col(0);
+  for(std::size_t leaf:{std::size_t(1),std::size_t(2),std::size_t(3),std::size_t(8),std::size_t(16),std::size_t(32),std::numeric_limits<std::size_t>::max()}){
+   KDTree bucket_tree(bucket_cloud,leaf);
+   for(int trial=0;trial<5;++trial){
+    const Eigen::Vector3d q=trial==0&&n?bucket_cloud.points.col(0).eval():Eigen::Vector3d(dist(rng),dist(rng),dist(rng));
+    std::vector<Neighbor> oracle;
+    for(std::size_t i=0;i<n;++i)oracle.push_back({i,(bucket_cloud.points.col(i)-q).squaredNorm()});
+    std::sort(oracle.begin(),oracle.end(),[](auto a,auto b){return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
+    const auto hits=bucket_tree.knn(q,n+3);check(hits.size()==n);
+    for(std::size_t i=0;i<n;++i){check(hits[i].index==oracle[i].index);check(std::abs(hits[i].squared_distance-oracle[i].squared_distance)<1e-11);}
+    const auto closest=bucket_tree.nearest(q);check(bool(closest)==bool(n));if(n)check(closest->index==oracle[0].index);
+    const auto radius=bucket_tree.radius(q,2);std::size_t found=0;
+    for(const auto& h:oracle)if(h.squared_distance<=4){check(found<radius.size()&&radius[found++].index==h.index);}check(found==radius.size());
+   }
+  }
+ }
+ invalid([&]{KDTree bad_leaf(c,0);});invalid([&]{KDTree bad_empty_leaf(empty,0);});
+ PointCloud<double> coincident(257);coincident.points.setConstant(3);
+ for(std::size_t leaf:{1,8,16,32}){
+  KDTree coincident_tree(coincident,leaf);const Eigen::Vector3d q=Eigen::Vector3d::Constant(3);
+  check(coincident_tree.nearest(q)->index==0);const auto hits=coincident_tree.knn(q,17);
+  for(std::size_t i=0;i<hits.size();++i)check(hits[i].index==i&&hits[i].squared_distance==0);
+  const auto radius=coincident_tree.radius(q,0);check(radius.size()==257);
+  for(std::size_t i=0;i<radius.size();++i)check(radius[i].index==i);
  }
  std::cout<<"spatial tests passed\n";
 }

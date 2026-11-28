@@ -126,3 +126,13 @@ checksums are not used as a substitute for output equivalence. CMake builds
 `APEXCLOUD_BENCHMARK_PCL=ON` and `APEXCLOUD_SMALL_GICP_ROOT=/path/to/small_gicp`
 select the optional adapters, defining `APEXCLOUD_LIDAR_PCL` and
 `APEXCLOUD_LIDAR_SMALL_GICP` internally without adding core dependencies.
+
+## Bucket-leaf KD follow-up
+
+The original table above records the compact-key/query-workspace phase. The
+subsequent contiguous-leaf KD implementation has a new [current comparison](comparisons.md)
+and separate [raw external CSV](benchmarks/kdtree_leaf_lidar_boreas.csv).
+[Paired old/new KD measurements](kdtree_leaf_optimization.md) use k17 and a different
+probe distribution, so their absolute times are not interchangeable with k10 here.
+The data license, fixture and external-adapter validation/precision contracts are
+unchanged. Old results remain available rather than being silently overwritten.

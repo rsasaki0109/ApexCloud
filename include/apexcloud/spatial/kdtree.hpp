@@ -70,37 +70,42 @@ ScaledSquaredDistance wide_squared_distance(const Eigen::MatrixBase<A>& a, const
 // Owns its coordinates: subsequent source mutation and destruction are safe.
 // Exact Euclidean queries; ties are ordered by original point index.
 template <typename Scalar = float> class KDTree {
-  struct Node { std::size_t point; int axis; std::ptrdiff_t left=-1, right=-1; };
+  // Internal nodes split two ranges; leaves scan contiguous reordered coordinates.
+  // Left children immediately follow their parent in preorder.
+  struct Node { std::size_t first=0,last=0; std::ptrdiff_t right=-1; double split=0; int axis=-1; };
   Eigen::Matrix<double, 3, Eigen::Dynamic> points_;
   std::vector<std::size_t> order_;
   std::vector<Node> nodes_;
   std::ptrdiff_t root_=-1;
-  std::ptrdiff_t build(std::size_t first, std::size_t last, int depth) {
-    if (first == last) return -1;
-    // Thin/planar clouds need occupied-span splits: cycling through a nearly
-    // constant axis creates weak pruning planes at every third level.
-    int axis=0;
-    if(last-first>1){
-      Eigen::Vector3d lower=points_.col(order_[first]),upper=lower;
-      for(auto pos=first+1;pos<last;++pos){
-        lower=lower.cwiseMin(points_.col(order_[pos]));
-        upper=upper.cwiseMax(points_.col(order_[pos]));
-      }
-      auto widest=detail::scaled_difference_square(upper[0],lower[0]);
-      for(int d=1;d<3;++d){
-        const auto width=detail::scaled_difference_square(upper[d],lower[d]);
-        if(widest<width){axis=d;widest=width;}
-      }
+  std::size_t leaf_size_;
+  std::size_t node_count(std::size_t n) const {
+    if(!n)return 0;
+    if(n<=leaf_size_)return 1;
+    return 1+node_count(n/2)+node_count(n-n/2);
+  }
+  std::ptrdiff_t build(std::size_t first, std::size_t last) {
+    if(first==last)return -1;
+    const auto id=static_cast<std::ptrdiff_t>(nodes_.size());
+    nodes_.push_back({first,last});
+    if(last-first<=leaf_size_)return id;
+    Eigen::Vector3d lower=points_.col(order_[first]),upper=lower;
+    for(auto pos=first+1;pos<last;++pos){
+      lower=lower.cwiseMin(points_.col(order_[pos]));
+      upper=upper.cwiseMax(points_.col(order_[pos]));
+    }
+    int axis=0;auto widest=detail::scaled_difference_square(upper[0],lower[0]);
+    for(int d=1;d<3;++d){
+      const auto width=detail::scaled_difference_square(upper[d],lower[d]);
+      if(widest<width){axis=d;widest=width;}
     }
     const auto mid=first+(last-first)/2;
     std::nth_element(order_.begin()+first,order_.begin()+mid,order_.begin()+last,
-      [&](auto a, auto b) { return points_(axis,a)<points_(axis,b) ||
-        (points_(axis,a)==points_(axis,b) && a<b); });
-    const auto node=static_cast<std::ptrdiff_t>(nodes_.size());
-    nodes_.push_back({order_[mid],axis,-1,-1});
-    const auto left=build(first,mid,depth+1), right=build(mid+1,last,depth+1);
-    nodes_[node].left=left; nodes_[node].right=right;
-    return node;
+      [&](auto a,auto b){return points_(axis,a)<points_(axis,b)||
+        (points_(axis,a)==points_(axis,b)&&a<b);});
+    nodes_[id].axis=axis;nodes_[id].split=points_(axis,order_[mid]);
+    build(first,mid);
+    const auto right=build(mid,last);nodes_[id].right=right;
+    return id;
   }
   template <typename Derived> static Eigen::Vector3d query(const Eigen::MatrixBase<Derived>& q) {
     if(q.size()!=3) throw std::invalid_argument("query must have three coordinates");
@@ -111,41 +116,56 @@ template <typename Scalar = float> class KDTree {
   struct Candidate { std::size_t index; detail::ScaledSquaredDistance squared_distance; };
   struct Worse { bool operator()(const Candidate&a,const Candidate&b) const {return detail::neighbor_less(a,b);} };
   void search_knn(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Candidate>& heap) const {
-    if(id<0) return;
+    if(id<0)return;
     const auto& n=nodes_[id];
-    Candidate candidate{n.point,detail::wide_squared_distance(points_.col(n.point),q)};
-    if(heap.size()<k) {heap.push_back(candidate);std::push_heap(heap.begin(),heap.end(),Worse{});}
-    else if(detail::neighbor_less(candidate,heap.front())) {
-      std::pop_heap(heap.begin(),heap.end(),Worse{});heap.back()=candidate;
-      std::push_heap(heap.begin(),heap.end(),Worse{});
+    if(n.axis<0){
+      for(auto pos=n.first;pos<n.last;++pos){
+        Candidate candidate{order_[pos],detail::wide_squared_distance(points_.col(pos),q)};
+        if(heap.size()<k){heap.push_back(candidate);std::push_heap(heap.begin(),heap.end(),Worse{});}
+        else if(detail::neighbor_less(candidate,heap.front())){
+          std::pop_heap(heap.begin(),heap.end(),Worse{});heap.back()=candidate;
+          std::push_heap(heap.begin(),heap.end(),Worse{});
+        }
+      }
+      return;
     }
-    const bool left_first=q[n.axis]<=points_(n.axis,n.point);
-    const auto plane_distance=detail::scaled_difference_square(q[n.axis],points_(n.axis,n.point));
-    search_knn(left_first?n.left:n.right,q,k,heap);
-    if(heap.size()<k || plane_distance<=heap.front().squared_distance)
-      search_knn(left_first?n.right:n.left,q,k,heap);
+    const bool left_first=q[n.axis]<=n.split;
+    search_knn(left_first?id+1:n.right,q,k,heap);
+    if(heap.size()<k||detail::scaled_difference_square(q[n.axis],n.split)<=heap.front().squared_distance)
+      search_knn(left_first?n.right:id+1,q,k,heap);
   }
   void search_nearest(std::ptrdiff_t id,const Eigen::Vector3d& q,Candidate& best) const {
-    if(id<0) return;
+    if(id<0)return;
     const auto& n=nodes_[id];
-    const Candidate candidate{n.point,detail::wide_squared_distance(points_.col(n.point),q)};
-    if(detail::neighbor_less(candidate,best)) best=candidate;
-    const bool left_first=q[n.axis]<=points_(n.axis,n.point);
-    search_nearest(left_first?n.left:n.right,q,best);
-    // Equality must visit the other branch to preserve original-index tie order.
-    if(detail::scaled_difference_square(q[n.axis],points_(n.axis,n.point))<=best.squared_distance)
-      search_nearest(left_first?n.right:n.left,q,best);
+    if(n.axis<0){
+      for(auto pos=n.first;pos<n.last;++pos){
+        const Candidate candidate{order_[pos],detail::wide_squared_distance(points_.col(pos),q)};
+        if(detail::neighbor_less(candidate,best))best=candidate;
+      }
+      return;
+    }
+    const bool left_first=q[n.axis]<=n.split;
+    search_nearest(left_first?id+1:n.right,q,best);
+    // Equality visits both branches to preserve original-index tie ordering.
+    if(detail::scaled_difference_square(q[n.axis],n.split)<=best.squared_distance)
+      search_nearest(left_first?n.right:id+1,q,best);
   }
   void search_radius(std::ptrdiff_t id,const Eigen::Vector3d&q,detail::ScaledSquaredDistance r2,std::vector<Candidate>& out) const {
-    if(id<0) return;
-    const auto&n=nodes_[id];
-    const auto d2=detail::wide_squared_distance(points_.col(n.point),q);
-    if(d2<=r2) out.push_back({n.point,d2});
-    const bool left_first=q[n.axis]<=points_(n.axis,n.point);
-    const auto plane_distance=detail::scaled_difference_square(q[n.axis],points_(n.axis,n.point));
-    search_radius(left_first?n.left:n.right,q,r2,out);
-    if(plane_distance<=r2) search_radius(left_first?n.right:n.left,q,r2,out);
+    if(id<0)return;
+    const auto& n=nodes_[id];
+    if(n.axis<0){
+      for(auto pos=n.first;pos<n.last;++pos){
+        const auto d2=detail::wide_squared_distance(points_.col(pos),q);
+        if(d2<=r2)out.push_back({order_[pos],d2});
+      }
+      return;
+    }
+    const bool left_first=q[n.axis]<=n.split;
+    search_radius(left_first?id+1:n.right,q,r2,out);
+    if(detail::scaled_difference_square(q[n.axis],n.split)<=r2)
+      search_radius(left_first?n.right:id+1,q,r2,out);
   }
+
 public:
   // One workspace per concurrent caller. Buffers retain capacity between queries;
   // reserve(k) prepares allocation-free queries with at most k results. Returned
@@ -157,11 +177,18 @@ public:
   public:
     void reserve(std::size_t k) {candidates_.reserve(k);results_.reserve(k);}
   };
-  explicit KDTree(const PointCloud<Scalar>& cloud):points_(cloud.points.template cast<double>()) {
-    if(!points_.allFinite()) throw std::invalid_argument("KDTree coordinates must be finite");
+  // A positive leaf size trades traversal against contiguous brute-force work.
+  explicit KDTree(const PointCloud<Scalar>& cloud,std::size_t leaf_size=16)
+      :points_(cloud.points.template cast<double>()),leaf_size_(leaf_size) {
+    if(!leaf_size_)throw std::invalid_argument("KDTree leaf size must be positive");
+    if(!points_.allFinite())throw std::invalid_argument("KDTree coordinates must be finite");
     order_.resize(static_cast<std::size_t>(points_.cols()));
-    std::iota(order_.begin(),order_.end(),std::size_t{0}); nodes_.reserve(order_.size());
-    root_=build(0,order_.size(),0);
+    std::iota(order_.begin(),order_.end(),std::size_t{0});nodes_.reserve(node_count(order_.size()));
+    root_=build(0,order_.size());
+    // Keep original indices separately, but make each leaf's XYZ contiguous.
+    Eigen::Matrix<double,3,Eigen::Dynamic> reordered(3,points_.cols());
+    for(std::size_t pos=0;pos<order_.size();++pos)reordered.col(pos)=points_.col(order_[pos]);
+    points_.swap(reordered);
   }
   std::size_t size() const noexcept {return order_.size();}
   bool empty() const noexcept {return order_.empty();}
@@ -186,8 +213,7 @@ public:
   }
   template<typename Derived> std::optional<Neighbor> nearest(const Eigen::MatrixBase<Derived>&q) const {
     const auto v=query(q);if(empty())return std::nullopt;
-    const auto point=nodes_[root_].point;
-    Candidate best{point,detail::wide_squared_distance(points_.col(point),v)};
+    Candidate best{order_[0],detail::wide_squared_distance(points_.col(0),v)};
     search_nearest(root_,v,best);
     return Neighbor{best.index,static_cast<double>(best.squared_distance)};
   }
@@ -217,4 +243,5 @@ public:
   }
 };
 template<typename S> KDTree(const PointCloud<S>&)->KDTree<S>;
+template<typename S> KDTree(const PointCloud<S>&,std::size_t)->KDTree<S>;
 } // namespace apexcloud
