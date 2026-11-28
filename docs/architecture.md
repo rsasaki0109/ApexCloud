@@ -19,8 +19,13 @@ implicitly transformed as normals: transform changes XYZ and preserves channels.
 
 Core statistics reject nonfinite coordinates. Empty centroid/covariance is undefined
 and raises an exception; an empty bounding box is optional. Covariance is population
-covariance. KD-tree selects the widest occupied axis at each median split and stores a coordinate snapshot to avoid dangling references and
-stale indexes after caller mutations. Distances are squared Euclidean doubles;
+covariance. KD-tree selects the widest occupied axis at each median split and stores an owning
+coordinate snapshot to avoid dangling references and stale indexes after caller
+mutations. Its default leaves hold at most 16 points; callers can choose any positive
+leaf size. Coordinates are reordered into contiguous leaf ranges, while a separate
+permutation preserves original point indices. Internal split nodes store no candidate
+point; both child ranges collectively contain every input point exactly once.
+Construction temporarily holds a second coordinate matrix during this reorder. Distances are squared Euclidean doubles;
 neighbor results sort by distance then original index. Rebuild after source changes.
 
 I/O is intentionally strict: no PCD binary_compressed codec, mesh reconstruction,

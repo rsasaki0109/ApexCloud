@@ -89,6 +89,11 @@ const auto& reused = tree.knn_into(Eigen::Vector3f(0, 0, 0), 10, workspace);
 apexcloud::write_ply("filtered.ply", filtered, apexcloud::IoEncoding::binary);
 ```
 
+KD-tree leaves contain at most 16 points by default. `KDTree(cloud, leaf_size)`
+accepts a positive size to trade construction against query work; see the
+[measured leaf-size comparison](docs/kdtree_leaf_optimization.md). Original input
+indices and deterministic distance/index ordering are preserved.
+
 Each coordinate column is one point. Attributes have matching point columns:
 
 ```cpp

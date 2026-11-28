@@ -1,0 +1,37 @@
+{
+  "baseline_revision": "67cd66a4a7fd852ea626f40d8b682ec232e98ca9",
+  "date_utc": "2026-11-28T11:51:52Z",
+  "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "flags": "CMake Release -O3 -DNDEBUG -std=gnu++20; no architecture-specific flags",
+  "eigen": "3.4.0",
+  "cpu": "x86_64",
+  "lscpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           39 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  8\nOn-line CPU(s) list:                     0-7\nVendor ID:                               GenuineIntel\nModel name:                              11th Gen Intel(R) Core(TM) i5-1145G7 @ 2.60GHz\nCPU family:                              6\nModel:                                   140\nThread(s) per core:                      2\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                1\nCPU(s) scaling MHz:                      66%\nCPU max MHz:                             4400.0000\nCPU min MHz:                             400.0000\nBogoMIPS:                                5222.40\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb cat_l2 cdp_l2 ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb intel_pt avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid movdiri movdir64b fsrm avx512_vp2intersect md_clear ibt flush_l1d arch_capabilities\nVirtualization:                          VT-x\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               128 KiB (4 instances)\nL2 cache:                                5 MiB (4 instances)\nL3 cache:                                8 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-7\nVulnerability Gather data sampling:      Vulnerable\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Mitigation; Aligned branch/return thunks\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI SW loop, KVM SW loop\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "os": "Linux-7.0.0-42-generic-x86_64-with-glibc2.39",
+  "threads": 1,
+  "timing_environment": "shared host; no affinity; dynamic frequency; sequential after builds; no hardware performance counters",
+  "source_sha256": {
+    "include/apexcloud/spatial/kdtree.hpp": "cc9ef2de5a5d3dd38e573af76a6632b4b79f18c833610f00ff7e03b1b4c1449b",
+    "benchmarks/kdtree_leaf_compare.cpp": "4e7a51bc7590bb008e10148a5ae3bf7393195e7d98a4631508f9426a0708ca50",
+    "tests/test_spatial.cpp": "f1269afab1c499a6e4c5827ece983c6a39d99779eae0cdb94c5e2fdada37a21f",
+    "benchmarks/report_kdtree_leaf.py": "34ed2c38f01af744ea5c8b23ed9d2a69a29fd646d8c3babbb3b27ad26a321edc"
+  },
+  "default_leaf_size": 16,
+  "snapshot_layout": "owning double XYZ reordered by leaf; original index permutation; temporary second XYZ matrix during construction",
+  "small_gicp_commit": "fa0cfc983417c044b6036f71dfa448038bb9c820",
+  "pcl": "1.14.0 supporting distro libraries; PCL_NO_PRECOMPILE=1",
+  "fixture_provenance": "lidar_boreas_provenance.json",
+  "binary_sha256": {
+    "work/build-release/apexcloud_kdtree_leaf_compare": "edb0d64f06af649a31ce02678f6325a8487338dda150cd7a2b86a51194054641",
+    "work/build-pcl/apexcloud_lidar_compare": "aa502ad6dbad9e00f34d99d850d830cb22d92b6d97f642872e9bffdf70d7720c",
+    "work/build-release/apexcloud_query_allocation_compare": "6bc48c7f6b7dd755845a8d55131c69da70f711ce0d0e2a7a1838b3175df556a4",
+    "work/build-release/apexcloud_small_gicp_icp_compare": "5fda07ba73d31565e2ea0fe09add6ec8953e8ce57229a9ee02ece0c55e25fa6e"
+  },
+  "exit_codes": {
+    "kdtree_leaf_synthetic.csv": 0,
+    "kdtree_leaf_boreas.csv": 0,
+    "kdtree_leaf_lidar_boreas.csv": 0,
+    "kdtree_leaf_allocations_boreas.txt": 0,
+    "kdtree_leaf_icp.csv": 0
+  },
+  "all_stderr_empty": true
+}
