@@ -77,7 +77,21 @@ template <typename Scalar = float> class KDTree {
   std::ptrdiff_t root_=-1;
   std::ptrdiff_t build(std::size_t first, std::size_t last, int depth) {
     if (first == last) return -1;
-    const int axis=depth % 3;
+    // Thin/planar clouds need occupied-span splits: cycling through a nearly
+    // constant axis creates weak pruning planes at every third level.
+    int axis=0;
+    if(last-first>1){
+      Eigen::Vector3d lower=points_.col(order_[first]),upper=lower;
+      for(auto pos=first+1;pos<last;++pos){
+        lower=lower.cwiseMin(points_.col(order_[pos]));
+        upper=upper.cwiseMax(points_.col(order_[pos]));
+      }
+      auto widest=detail::scaled_difference_square(upper[0],lower[0]);
+      for(int d=1;d<3;++d){
+        const auto width=detail::scaled_difference_square(upper[d],lower[d]);
+        if(widest<width){axis=d;widest=width;}
+      }
+    }
     const auto mid=first+(last-first)/2;
     std::nth_element(order_.begin()+first,order_.begin()+mid,order_.begin()+last,
       [&](auto a, auto b) { return points_(axis,a)<points_(axis,b) ||

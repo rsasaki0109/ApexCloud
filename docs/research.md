@@ -33,3 +33,7 @@ license (predominantly MPL-2.0). Reference projects are not linked into the core
 Future borrowed code must retain its applicable notices and cannot simply be relabeled
 MIT. Check exact upstream revisions before importing any code. This research used
 upstream branch snapshots; performance results must pin compiler/build/environment.
+
+## I/O format references
+
+The original readers/writers were checked against the [PCD format specification](https://pointclouds.org/documentation/tutorials/pcd_file_format.html) and [Stanford PLY format](https://graphics.stanford.edu/data/3Dscanrep/). Independent byte fixtures exercise field order, scalar widths and both PLY endiannesses. Unsupported PCD compression/counts are explicit errors.

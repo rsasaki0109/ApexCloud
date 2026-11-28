@@ -1,0 +1,69 @@
+# External comparison overview
+
+These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
+
+## PCL 1.14: one million uniform float32 XYZ points
+
+Leaf size 0.5, one thread, five repeats after one warmup. PCL template kernels are rebuilt with `PCL_NO_PRECOMPILE`; supporting shared libraries are distribution packages. Full coordinate outputs are compared before a pair is accepted. Timings include result consumption as documented in the full report.
+
+| Operation | ApexCloud median ms | PCL median ms | Output equivalence verified |
+| :--- | ---: | ---: | :--- |
+| pass_through | 6.591 | 7.627 | True |
+| voxel_downsample | 200.825 | 71.614 | True |
+
+[Full results, validation logs and environment](benchmark_results.md). The 10M-point clustered precision-only fixture did not meet the specified output-equivalence tolerance; its [observed difference](benchmarks/pcl_dense_validation.json) is retained, without an equivalent-accuracy speed ratio.
+
+## small_gicp: one million XYZ doubles
+
+One thread; 256 k10 queries; same coordinate matrix through upstream custom-cloud traits. All measured queries and every voxel centroid are checked against independent exhaustive references.
+
+| Distribution / operation | ApexCloud median ms | small_gicp median ms |
+| :--- | ---: | ---: |
+| uniform / kdtree_snapshot_build_plus_probe | 568.070 | 560.859 |
+| uniform / knn10_queries | 3.697 | 1.712 |
+| skewed / knn10_queries | 1.108 | 0.582 |
+| uniform / voxel_centroid_leaf0.5 | 243.177 | 172.495 |
+
+[Contracts and complete results](small_gicp_comparison.md). The [widest-axis change](kdtree_optimization.md) improved the initial thin-cloud query time while adding build work; it did not make all distributions faster.
+
+### Registration: 100K points, known rigid transform
+
+The same point-to-point nearest-neighbor objective and known noiseless transform are used. ApexCloud solves each iteration with SVD; small_gicp uses LM. Stopping rules, per-iteration work and native final-metric collection differ, so this is a matched-objective experiment, not identical-algorithm timing.
+
+| Implementation | End-to-end median ms | Outer iterations | Final NN RMSE | Translation error |
+| :--- | ---: | ---: | ---: | ---: |
+| apexcloud_svd | 519.123 | 4 | 8.02e-15 | 2.78e-16 |
+| small_gicp_lm | 252.289 | 4 | 1.47e-15 | 1.38e-16 |
+
+## Bonxai: one million occupied cells
+
+Resolution 0.25, float values, one thread. Dense occupancy fills each 8³ block; sparse occupancy uses eight cells per block. Insertion includes allocation; grid destruction and verification are outside timers.
+
+| Distribution | Implementation | Insert ms | Find ms | Update ms | Full-process peak RSS MiB |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| dense | ApexCloudHash | 404.918 | 297.687 | 310.084 | 117.61 |
+| dense | ApexCloudHierarchical | 38.934 | 45.921 | 44.698 | 68.42 |
+| dense | Bonxai | 9.022 | 10.626 | 9.051 | 64.92 |
+| sparse | ApexCloudHash | 411.100 | 301.885 | 300.958 | 117.47 |
+| sparse | ApexCloudHierarchical | 243.812 | 120.403 | 117.189 | 556.00 |
+| sparse | Bonxai | 15.923 | 30.562 | 12.961 | 330.13 |
+
+RSS includes generated inputs, setup and validation. Each RSS value is a single separate process, not isolated grid allocation bytes. [Methodology, upstream SHA and complete records](bonxai_comparison.md).
+
+## Cloudini: one million uniform float32 XYZI records
+
+One thread; complete independently decodable streams; all lossless float bits and schema checked on every roundtrip. Both use the recorded SSE4.1 adapter target. Different predictors, entropy coding and integrity mechanisms are part of the codecs.
+
+| Codec | Encode median ms | Decode median ms | Complete stream bytes | Bit-exact |
+| :--- | ---: | ---: | ---: | :--- |
+| apexcloud / lossless_xor_uleb128_crc32 | 163.857 | 152.492 | 17,979,187 | true |
+| cloudini / v6_lossless_zstd | 29.192 | 20.337 | 14,920,269 | true |
+
+Cloudini was faster and produced smaller lossless streams on these highlighted cases. Quantized Cloudini rows are reported separately with maximum coordinate/attribute error and RMSE; they are not presented as equivalent lossless speedups. [Full results and settings](cloudini_comparison.md).
+
+## Scope and next measurements
+
+- Synthetic data, warm caches, dynamic CPU frequency, no CPU affinity or isolated hardware. Raw minimum/median/maximum and source revisions accompany each experiment.
+- Layout measurements cover 1K through 10M points; external algorithm comparisons currently cover 1K through 1M, and ICP through 100K. The separate dense PCL precision fixture uses 10M.
+- No real LiDAR, GICP/VGICP/NDT, multi-threaded upstream registration, allocation counts, or broad per-operation memory comparison is claimed here.
+- Shared CI performance is informational. Rerun on pinned hardware and real application data before deciding a performance regression or production migration.

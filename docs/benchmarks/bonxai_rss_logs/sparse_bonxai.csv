@@ -1,0 +1,4 @@
+n,distribution,implementation,kernel,median_ns,min_ns,max_ns,checksum,active_cells,expected_leaf_blocks,error_count
+1000000,sparse,Bonxai,insert,100991417,100991417,100991417,63734013.75,1000000,125000,0
+1000000,sparse,Bonxai,find,31433177,31433177,31433177,63734013.75,1000000,125000,0
+1000000,sparse,Bonxai,update,14610385,14610385,14610385,64984013.75,1000000,125000,0

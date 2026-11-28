@@ -1,0 +1,5 @@
+n,leaf,output_voxels,baseline_exact_min_ms,stable_exact_min_ms,baseline_representative_min_ms,hash_representative_min_ms
+100000,0.5,99369,106.65,22.9511,61.6165,25.0352
+100000,5,8000,26.9078,20.7008,19.4984,9.65237
+1000000,0.5,939899,1981.89,310.564,1243.79,459.595
+1000000,5,8000,266.753,252.352,167.486,91.8763
