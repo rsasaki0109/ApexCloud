@@ -66,7 +66,13 @@ inline long double number(std::istream& in, Type t, bool binary, bool little=tru
     long double value{};
     std::string lower=token;
     std::transform(lower.begin(),lower.end(),lower.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
-    if(lower=="nan"||lower=="+nan"||lower=="-nan") value=std::copysign(std::numeric_limits<long double>::quiet_NaN(),lower[0]=='-'?-1.L:1.L);
+    const auto sign_offset=(!lower.empty()&&(lower[0]=='+'||lower[0]=='-'))?1u:0u;
+    const auto unsigned_token=lower.substr(sign_offset);
+    // C99 payload spelling also covers MSVC's nan(ind) and nan(snan) output.
+    const bool nan_payload=unsigned_token.size()>=5&&unsigned_token.starts_with("nan(")&&
+      unsigned_token.back()==')'&&std::all_of(unsigned_token.begin()+4,unsigned_token.end()-1,
+        [](unsigned char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_';});
+    if(unsigned_token=="nan"||nan_payload) value=std::copysign(std::numeric_limits<long double>::quiet_NaN(),lower[0]=='-'?-1.L:1.L);
     else if(lower=="inf"||lower=="+inf"||lower=="infinity"||lower=="+infinity") value=std::numeric_limits<long double>::infinity();
     else if(lower=="-inf"||lower=="-infinity") value=-std::numeric_limits<long double>::infinity();
     else { std::istringstream v(token); v.imbue(std::locale::classic()); if(!(v>>value) || v.peek()!=std::char_traits<char>::eof()) fail("invalid numeric token: "+token); }
@@ -93,7 +99,9 @@ template<class Scalar> inline void put(std::ostream& out,Scalar v,bool binary) {
   if(binary) {
     using U=std::conditional_t<sizeof(Scalar)==4,std::uint32_t,std::uint64_t>; U u=std::bit_cast<U>(v);
     for(unsigned i=0;i<sizeof(Scalar);++i) out.put(static_cast<char>((u>>(8*i))&255));
-  } else out<<v;
+  } else if(std::isnan(v)) out<<(std::signbit(v)?"-nan":"nan");
+  else if(std::isinf(v)) out<<(std::signbit(v)?"-inf":"inf");
+  else out<<v;
 }
 inline std::ifstream input(const std::filesystem::path& p) {
   std::ifstream f(p,std::ios::binary); if(!f) fail("cannot open input "+p.string()); f.imbue(std::locale::classic());
