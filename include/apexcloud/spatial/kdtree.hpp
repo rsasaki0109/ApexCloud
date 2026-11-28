@@ -57,10 +57,15 @@ inline ScaledSquaredDistance scaled_difference_square(double a,double b) {
 }
 template <class A, class B>
 ScaledSquaredDistance wide_squared_distance(const Eigen::MatrixBase<A>& a, const Eigen::MatrixBase<B>& b) {
-  double sum=0,scale=0;bool equal=true;
-  for(int d=0;d<3;++d){const double av=a.derived().coeff(d),bv=b.derived().coeff(d),delta=av-bv;
-    sum+=delta*delta;equal=equal&&(av==bv);scale=std::max({scale,std::abs(av),std::abs(bv)});}
-  if((std::isfinite(sum)&&sum>0)||equal)return {sum,0};
+  // Most queries need only an ordinary squared norm. Compute scale and exact
+  // coordinate equality only on the overflow/underflow path.
+  double sum=0;
+  for(int d=0;d<3;++d){const double av=a.derived().coeff(d),bv=b.derived().coeff(d),delta=av-bv;sum+=delta*delta;}
+  if(std::isfinite(sum)&&sum>0)return {sum,0};
+  double scale=0;bool equal=true;
+  for(int d=0;d<3;++d){const double av=a.derived().coeff(d),bv=b.derived().coeff(d);
+    equal=equal&&(av==bv);scale=std::max({scale,std::abs(av),std::abs(bv)});}
+  if(equal)return {sum,0};
   int exponent=0;const double mantissa=std::frexp(scale,&exponent);sum=0;
   for(int d=0;d<3;++d){const double delta=(a.derived().coeff(d)/scale-b.derived().coeff(d)/scale)*mantissa;sum+=delta*delta;}
   return {sum,2*exponent};
@@ -115,6 +120,18 @@ template <typename Scalar = float> class KDTree {
   }
   struct Candidate { std::size_t index; detail::ScaledSquaredDistance squared_distance; };
   struct Worse { bool operator()(const Candidate&a,const Candidate&b) const {return detail::neighbor_less(a,b);} };
+  // The replacement is better than the previous root. One downward sift
+  // restores the max heap without pop_heap followed by a second upward sift.
+  static void replace_worst(std::vector<Candidate>& heap,const Candidate& candidate) {
+    std::size_t parent=0;
+    while(parent<heap.size()/2){
+      auto child=2*parent+1;
+      if(child+1<heap.size()&&detail::neighbor_less(heap[child],heap[child+1]))++child;
+      if(!detail::neighbor_less(candidate,heap[child]))break;
+      heap[parent]=heap[child];parent=child;
+    }
+    heap[parent]=candidate;
+  }
   void search_knn(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Candidate>& heap) const {
     if(id<0)return;
     const auto& n=nodes_[id];
@@ -123,8 +140,7 @@ template <typename Scalar = float> class KDTree {
         Candidate candidate{order_[pos],detail::wide_squared_distance(points_.col(pos),q)};
         if(heap.size()<k){heap.push_back(candidate);std::push_heap(heap.begin(),heap.end(),Worse{});}
         else if(detail::neighbor_less(candidate,heap.front())){
-          std::pop_heap(heap.begin(),heap.end(),Worse{});heap.back()=candidate;
-          std::push_heap(heap.begin(),heap.end(),Worse{});
+          replace_worst(heap,candidate);
         }
       }
       return;

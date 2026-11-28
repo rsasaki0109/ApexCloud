@@ -100,3 +100,29 @@ ApexCloud, PCL and small_gicp. The 100K known-transform ICP rerun passes all com
 accuracy checks for both distinct solvers. The prior code revision's cross-platform
 CI success above does not imply remote results for these new bucket-leaf changes;
 new CI remains to run after the push.
+
+## Distance/candidate kernel follow-up
+
+The preceding bucket-leaf code's [remote correctness run](https://github.com/rsasaki0109/ApexCloud/actions/runs/46142362963)
+passed Windows, Linux, macOS, ASan/UBSan and TSan. This establishes the previous
+revision's platform results, independently of the new kernel changes below.
+
+The new code passed all 12 Release suites (0.15 s), all 12 ASan/UBSan suites
+(4.16 s), and all 12 official Eigen 5.0.1 Release suites (0.18 s). A fresh install
+rebuilt and passed the external package consumer. The spatial suite passed
+`-mlong-double-64`; standalone warning-enabled KD header compilation produced no
+diagnostics. Additional independent analytical ranks exercise k1/2/3/4/7/8/10/17/64/256/300,
+duplicate ties and scales 1e-300 through1e300, including public 0/Inf squared values.
+Float input tests verify double promotion before subtraction, including opposite
+float extrema.
+
+All seven sequential measurement commands completed with empty stderr. Every main
+and larger-batch query has identical old/new nearest, k1/10/17/64 and radius outputs,
+including exact indices and double squared distances. The first 16 probes per fixture
+also pass independent exhaustive references. Both initial regressions and larger-batch
+sensitivity results are retained in [the kernel report](kdtree_kernel_optimization.md).
+The current allocation adapter still reports zero C++ allocations for valid nearest
+and reserved kNN regions and passes Eigen's no-malloc guard. External Boreas and
+known-transform ICP adapters pass their complete accuracy checks. A new remote CI
+run is required after pushing these kernel changes; previous success does not imply
+its result.
