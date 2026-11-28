@@ -2,7 +2,50 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: distance and candidate-update kernels
+## Current: cell bounds, leaf rejection and sorted small-k candidates
+
+KD search now prunes far cells by accumulated per-axis offsets, rejects leaf
+points whose ordinary distance is strictly beyond the current limit before any
+scaled work, keeps an ascending candidate array for k ≤ 32 (heap above) and
+compares equal-exponent candidates inline. Distance values, tie order and the
+16-point tree are unchanged in the ordinary range. The
+[report](kdtree_prune_optimization.md) also fixes a pre-existing extreme-scale
+tie bug found by new tests (details there).
+
+These measurements come from **a different host** (shared cloud Xeon VM) than
+the earlier sections, so compare only within this section. The same-binary run
+freezes `ad4f851` and checks every query's complete output exactly.
+
+| Boreas, prebuilt tree, 10,000 queries | Previous ms | Current ms | Previous / current |
+| :--- | ---: | ---: | ---: |
+| nearest | 8.879 | 7.587 | 1.170× |
+| kNN1, reserved workspace | 9.257 | 7.577 | 1.222× |
+| kNN10, reserved workspace | 28.437 | 18.534 | 1.534× |
+| kNN17, reserved workspace | 44.412 | 26.096 | 1.702× |
+| kNN64, reserved workspace | 149.299 | 114.685 | 1.302× |
+
+The 1,000-query main run and million-point volume/thin/duplicate scenarios show
+1.01–2.21× with no regressed row; volume nearest (1.010×) is within noise.
+
+External k10 adapter, separately built `ad4f851` and current binaries alternated
+over three rounds on the same scan and float32 logical XYZ inputs:
+
+| Boreas k10 adapter | 10,000 probes, previous → current ms | 256 probes, previous → current ms |
+| :--- | ---: | ---: |
+| ApexCloud reserved workspace | 22.123 → 13.650 | 0.618 → 0.310 |
+| small_gicp fixed buffers (unchanged) | 18.746 → 18.691 | 0.560 → 0.548 |
+| PCL reused vectors (unchanged) | 16.470 → 16.496 | 0.375 → 0.418 |
+
+On this host and scan, ApexCloud k10 search moved from slower than both libraries
+to faster than both. Precision contracts still differ (PCL float; ApexCloud and
+small_gicp double), and ApexCloud also guarantees index tie ordering. PCL
+construction remains faster. The 100K known-transform ICP change
+(267.479 → 253.159 ms) is within the drift of the unchanged small_gicp control,
+so no ICP speedup is claimed. Zero C++ allocations remain for nearest and
+reserved kNN. [Raw data, commands and environment](benchmarks/kdtree_prune_environment.json)
+are retained.
+
+## Earlier: distance and candidate-update kernels
 
 The 16-point leaf layout is unchanged. Ordinary squared distances defer coordinate
 scaling/equality work to the zero/nonfinite-square path, retaining the previous

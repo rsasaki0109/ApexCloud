@@ -124,7 +124,8 @@ multi-component channels instead of silently flattening them.
 Queries return `{index, squared_distance}`, sorted by distance then index. KD-tree
 and octree own immutable coordinate snapshots. Rebuild after input changes. Public
 squared distances can saturate at infinity/zero for extreme double coordinates;
-internal scaled comparisons preserve search ordering beyond that range.
+internal comparisons evaluate distances with exact power-of-two scaling beyond
+that range, so ordering and ties are preserved at any finite scale.
 Statistics/search reject nonfinite coordinates. Normal estimation returns a
 `valid` byte per point, NaN normal/curvature for degenerate neighborhoods, and
 includes the query point in its `k` neighbors. An optional viewpoint orients normals.
@@ -146,6 +147,7 @@ Published local data, environment and limitations:
 - [Bonxai sparse grid timing and peak RSS](docs/bonxai_comparison.md)
 - [Cloudini lossless and quantized compression](docs/cloudini_comparison.md)
 - [Measured KD-tree split optimization](docs/kdtree_optimization.md)
+- [KD-tree cell bounds, leaf rejection and candidate sets](docs/kdtree_prune_optimization.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
 

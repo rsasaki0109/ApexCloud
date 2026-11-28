@@ -1,0 +1,6 @@
+operation,library,input_n,threads,median_ns,min_ns,max_ns,iterations,converged,translation_error,rotation_error,nn_rmse,fitness,groundtruth_paired_rmse,objective_accuracy_verified,algorithm_equivalent,checksum
+target_snapshot_index_plus_probe,apexcloud,100000,1,28438789,25518397,45942613,,,,,,,,true,false,100000.00258222422
+target_snapshot_index_plus_probe,small_gicp,100000,1,32629068,32273782,33303765,,,,,,,,true,false,100000.00258222422
+point_to_point_icp_end_to_end,apexcloud_svd,100000,1,246981825,244986222,250728727,4,true,2.7833528704240246e-16,1.3604841138121133e-16,8.0169263137084475e-15,1,8.0169263137084475e-15,true,false,4.0399142404573878
+point_to_point_icp_end_to_end,small_gicp_lm,100000,1,330906633,298568570,362443513,4,true,1.3751445248210159e-16,4.7182092196667218e-19,1.4699611043082614e-15,1,1.4699611043082614e-15,true,false,4.039914240457386
+point_to_point_icp_solve_prebuilt_index,small_gicp_lm,100000,1,270007382,252743027,275459951,4,true,1.3751445248210159e-16,4.7182092196667218e-19,1.4699611043082614e-15,1,1.4699611043082614e-15,true,false,4.039914240457386
