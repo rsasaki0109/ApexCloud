@@ -152,6 +152,7 @@ Published local data, environment and limitations:
 - [KD-tree cell bounds, leaf rejection and candidate sets](docs/kdtree_prune_optimization.md)
 - [nanoflann exact-search comparison](docs/nanoflann_comparison.md)
 - [KD search root bounding-box bound](docs/kdtree_root_bounds.md)
+- [KD construction, coincident points, k64 and radius reuse](docs/kdtree_build_optimization.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
 

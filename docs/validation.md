@@ -160,3 +160,16 @@ Every same-binary query matched `30bf5d4` exactly. The nanoflann adapter
 validated bit-identical distances and an exhaustive oracle on every query.
 Allocation counts remain zero for nearest and reserved kNN. Remote CI must run
 for this revision.
+
+## Construction/coincident/k64/radius follow-up
+
+All 12 suites pass in Release (Eigen 3.4.0), ASan/UBSan, TSan, Eigen 5.0.0,
+GCC and Clang `-march=native -ffp-contract=fast`, and the PCL/small_gicp build.
+Clang fast-contract initially failed one new test: its oracle computed
+distances in its own loop and was contracted differently. The oracle now uses the
+library metric, and every library path shares one distance expression. New tests
+cover coincident leaves and `radius_into`. All recorded commands exited 0. Every
+same-binary query, including `radius_into`, matched `8fa9d84` exactly. The
+nanoflann adapter validated bit-identical distances and an exhaustive oracle on
+every query. Allocation counts remain zero for nearest and reserved kNN, and
+`radius_into` measured zero allocations once warm.
