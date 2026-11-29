@@ -241,5 +241,56 @@ int main(){
    }
   }
  }
+ // Coincident leaves: many copies per position (beyond any leaf size), copies
+ // of one position interleaved by index with others, +0/-0 coordinates and
+ // scattered ordinary points. Ties must return the lowest original indices.
+ {
+  std::vector<std::size_t> owner(900);
+  for(std::size_t i=0;i<owner.size();++i)owner[i]=i%5;
+  std::shuffle(owner.begin(),owner.end(),rng);
+  PointCloud<double> copies(owner.size()+40);
+  const std::vector<Eigen::Vector3d> sites{{0,0,0},{1,0,0},{0,1,0},{1,1,0},{0.5,0.5,0}};
+  for(std::size_t i=0;i<owner.size();++i){copies.points.col(i)=sites[owner[i]];if(owner[i]==0&&i%2)copies.points.col(i)=Eigen::Vector3d(-0.0,-0.0,0.0);}
+  for(std::size_t i=owner.size();i<copies.size();++i)copies.points.col(i)=Eigen::Vector3d(dist(rng),dist(rng),dist(rng))*0.1;
+  const std::vector<Eigen::Vector3d> probes_c{{0,0,0},{-0.0,0,0},{0.5,0.5,0},{0.25,0.25,0},{0.75,0.5,0.1},{1,1,0},{3,3,3}};
+  for(std::size_t leaf:{std::size_t(1),std::size_t(4),std::size_t(16),std::size_t(64)}){
+   KDTree copy_tree(copies,leaf);
+   for(const auto& q:probes_c){
+    std::vector<Neighbor> oracle;
+    for(std::size_t i=0;i<copies.size();++i){double d2=0;for(int d=0;d<3;++d){const double delta=copies.points(d,i)-q[d];d2+=delta*delta;}oracle.push_back({i,d2});}
+    std::sort(oracle.begin(),oracle.end(),[](auto a,auto b){return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
+    const auto best=copy_tree.nearest(q);check(best->index==oracle[0].index&&best->squared_distance==oracle[0].squared_distance);
+    for(std::size_t k:{1,2,17,32,33,64,181,200,940,1000}){
+     const auto& hits=copy_tree.knn_into(q,k,workspace);check(hits.size()==std::min(k,oracle.size()));
+     for(std::size_t i=0;i<hits.size();++i)check(hits[i].index==oracle[i].index&&hits[i].squared_distance==oracle[i].squared_distance);
+    }
+    for(double r:{0.,0.5,std::sqrt(0.125),1.}){
+     const auto within=copy_tree.radius(q,r);std::size_t found=0;
+     for(const auto& h:oracle)if(h.squared_distance<=r*r){check(found<within.size()&&within[found].index==h.index&&within[found].squared_distance==h.squared_distance);++found;}
+     check(found==within.size());
+    }
+   }
+  }
+  PointCloud<double> all_same(300);all_same.points.setConstant(-2.5);KDTree same_tree(all_same,8);
+  check(same_tree.nearest(Eigen::Vector3d(1,2,3))->index==0);
+  const auto& same_hits=same_tree.knn_into(Eigen::Vector3d(1,2,3),40,workspace);
+  for(std::size_t i=0;i<same_hits.size();++i)check(same_hits[i].index==i);
+ }
+ // radius_into matches radius exactly and reuses one workspace across queries,
+ // including after a larger kNN result and for an empty result.
+ {
+  KDTree<double>::QueryWorkspace reuse;
+  for(int trial=0;trial<40;++trial){
+   const Eigen::Vector3d q(dist(rng),dist(rng),dist(rng));const double r=trial%5==0?0.:std::abs(dist(rng))*0.4;
+   const auto fresh=tree.radius(q,r);
+   if(trial%7==0)tree.knn_into(q,50,reuse);
+   const auto& reused=tree.radius_into(q,r,reuse);check(reused.size()==fresh.size());
+   for(std::size_t i=0;i<fresh.size();++i)check(reused[i].index==fresh[i].index&&reused[i].squared_distance==fresh[i].squared_distance);
+  }
+  check(tree.radius_into(Eigen::Vector3d::Constant(1e6),1.0,reuse).empty());
+  check(empty_tree.radius_into(Eigen::Vector3f::Zero(),1,empty_workspace).empty());
+  invalid([&]{tree.radius_into(original,-1,reuse);});
+  invalid([&]{tree.radius_into(Eigen::Vector3d::Constant(NAN),1,reuse);});
+ }
  std::cout<<"spatial tests passed\n";
 }
