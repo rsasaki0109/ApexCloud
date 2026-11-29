@@ -86,6 +86,8 @@ auto neighbors = tree.knn(Eigen::Vector3f(0, 0, 0), 10);
 apexcloud::KDTree<float>::QueryWorkspace workspace;
 workspace.reserve(10);
 const auto& reused = tree.knn_into(Eigen::Vector3f(0, 0, 0), 10, workspace);
+// Reusing the workspace overwrites the result `reused` refers to.
+const auto& nearby = tree.radius_into(Eigen::Vector3f(0, 0, 0), 0.5f, workspace);
 apexcloud::write_ply("filtered.ply", filtered, apexcloud::IoEncoding::binary);
 ```
 

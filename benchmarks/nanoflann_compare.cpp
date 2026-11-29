@@ -122,7 +122,7 @@ void validate(const Cloud& c,const Queries& q,const apexcloud::KDTree<double>& a
 std::uint64_t apex_knn(const apexcloud::KDTree<double>& t,const Queries& q,apexcloud::KDTree<double>::QueryWorkspace& w,std::size_t k){
   std::uint64_t h=1;for(const auto& p:q)for(const auto& n:t.knn_into(p,k,w))h=mix(h,n.squared_distance);return h;}
 std::uint64_t apex_nearest(const apexcloud::KDTree<double>& t,const Queries& q){std::uint64_t h=1;for(const auto& p:q)h=mix(h,t.nearest(p)->squared_distance);return h;}
-std::uint64_t apex_radius(const apexcloud::KDTree<double>& t,const Queries& q,double r){std::uint64_t h=1;for(const auto& p:q)for(const auto& n:t.radius(p,r))h=mix(h,n.squared_distance);return h;}
+std::uint64_t apex_radius(const apexcloud::KDTree<double>& t,const Queries& q,double r,apexcloud::KDTree<double>::QueryWorkspace& w){std::uint64_t h=1;for(const auto& p:q)for(const auto& n:t.radius_into(p,r,w))h=mix(h,n.squared_distance);return h;}
 std::uint64_t nano_knn(const Nano& t,const Queries& q,std::size_t k,std::vector<std::uint32_t>& ids,std::vector<double>& ds){
   std::uint64_t h=1;for(const auto& p:q){const auto n=t.tree->knnSearch(p.data(),k,ids.data(),ds.data());require(n==k,"nanoflann kNN count");for(std::size_t j=0;j<n;++j)h=mix(h,ds[j]);}return h;}
 std::uint64_t nano_radius(const Nano& t,const Queries& q,double r,std::vector<nanoflann::ResultItem<std::uint32_t,double>>& matches){
@@ -179,10 +179,10 @@ void run(const std::string& ds,const Cloud& c,const Options& o){
       {"nanoflann",10,[&,k]{return nano_knn(nano10,q,k,ids,dists);}},
       {"nanoflann",16,[&,k]{return nano_knn(nano16,q,k,ids,dists);}}},true);
   std::ostringstream radius_name;radius_name<<"radius_"<<o.radius;
-  // ApexCloud returns a new sorted vector per radius query; nanoflann sorts
-  // into a caller-reused vector. Each uses its own natural API.
+  // Both sort radius results into caller-reused storage: ApexCloud radius_into
+  // with a QueryWorkspace, nanoflann radiusSearch with a reused vector.
   compare(ds,c,q.size(),radius_name.str(),o.repeats,{
-    {"apexcloud",16,[&]{return apex_radius(apex,q,o.radius);}},
+    {"apexcloud",16,[&]{return apex_radius(apex,q,o.radius,w);}},
     {"nanoflann",10,[&]{return nano_radius(nano10,q,o.radius,matches);}},
     {"nanoflann",16,[&]{return nano_radius(nano16,q,o.radius,matches);}}},true);
 }
