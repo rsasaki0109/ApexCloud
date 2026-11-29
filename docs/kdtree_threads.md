@@ -68,6 +68,9 @@ At four threads:
   is faster there at four threads (97.3 ms versus 108.5 ms). ApexCloud remains
   faster at one and two threads, and on Boreas at every count measured.
 - Parallelising the top-level selection itself is a possible follow-up.
+  Done in the [gap follow-up](kdtree_gap_followup.md): four-thread construction
+  of the million-point cloud is now 84.6 ms versus 88.3 ms for nanoflann in the
+  same runs.
 
 Evidence: [Boreas](benchmarks/kdtree_threads_boreas.csv), [volume](benchmarks/kdtree_threads_volume.csv),
 [summary](benchmarks/kdtree_threads_summary.csv) and
