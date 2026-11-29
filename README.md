@@ -154,6 +154,7 @@ Published local data, environment and limitations:
 - [KD search root bounding-box bound](docs/kdtree_root_bounds.md)
 - [KD construction, coincident points, k64 and radius reuse](docs/kdtree_build_optimization.md)
 - [KD radius output and tie-aware splits](docs/kdtree_ties_optimization.md)
+- [Threaded KD construction and batch queries](docs/kdtree_threads.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
