@@ -96,27 +96,41 @@ template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double
   target.resize(channel.rows(),static_cast<Eigen::Index>(cells));
   channels.push_back({&channel,&target});max_rows=std::max(max_rows,channel.rows());
  }
- Eigen::VectorXd attribute_scratch(max_rows);
+ Eigen::VectorXd attribute_scratch(max_rows),attribute_low(max_rows),attribute_high(max_rows),attribute_value(max_rows);
  std::size_t j=0;
  for(std::size_t begin=0;begin<records.size();++j){
   auto end=begin+1;while(end<records.size()&&records[end].key==records[begin].key)++end;
   Eigen::Vector3d mean=Eigen::Vector3d::Zero();
-  // Incremental mean avoids overflow in a sum of large finite coordinates.
-  std::size_t n=0;
-  for(auto k=begin;k<end;++k){++n;mean=mean*(1.0-1.0/n)+c.points.col(records[k].index).template cast<double>()/static_cast<double>(n);}
-  out.points.col(j)=mean.template cast<S>();
+  // Incremental mean avoids overflow in a sum of large finite coordinates. Its
+  // rounding can leave the range of the averaged values (e.g. identical points
+  // on a cell boundary), so the result is clamped to that range, which always
+  // contains the exact mean.
+  std::size_t n=0;Eigen::Vector3d low=Eigen::Vector3d::Constant(std::numeric_limits<double>::infinity()),high=-low;
+  for(auto k=begin;k<end;++k){
+   ++n;const Eigen::Vector3d p=c.points.col(records[k].index).template cast<double>();
+   mean=mean*(1.0-1.0/n)+p/static_cast<double>(n);low=low.cwiseMin(p);high=high.cwiseMax(p);
+  }
+  out.points.col(j)=mean.cwiseMax(low).cwiseMin(high).template cast<S>();
   for(const auto& ch:channels){
    const auto& channel=*ch.in;const auto rows=channel.rows();
    if(rows==1){
     // Same per-element expression as the vector form below.
-    double avg=0;n=0;
-    for(auto k=begin;k<end;++k){++n;avg=avg*(1.0-1.0/n)+static_cast<double>(channel(0,static_cast<Eigen::Index>(records[k].index)))/static_cast<double>(n);}
-    (*ch.out)(0,static_cast<Eigen::Index>(j))=static_cast<S>(avg);
+    double avg=0,lo=std::numeric_limits<double>::infinity(),hi=-lo;n=0;
+    for(auto k=begin;k<end;++k){
+     ++n;const double v=static_cast<double>(channel(0,static_cast<Eigen::Index>(records[k].index)));
+     avg=avg*(1.0-1.0/n)+v/static_cast<double>(n);lo=std::min(lo,v);hi=std::max(hi,v);
+    }
+    (*ch.out)(0,static_cast<Eigen::Index>(j))=static_cast<S>(std::clamp(avg,lo,hi));
     continue;
    }
    auto avg=attribute_scratch.head(rows);avg.setZero();n=0;
-   for(auto k=begin;k<end;++k){++n;avg=avg*(1.0-1.0/n)+channel.col(records[k].index).template cast<double>()/static_cast<double>(n);}
-   ch.out->col(j)=avg.template cast<S>();
+   auto lo=attribute_low.head(rows),hi=attribute_high.head(rows),v=attribute_value.head(rows);
+   lo.setConstant(std::numeric_limits<double>::infinity());hi.setConstant(-std::numeric_limits<double>::infinity());
+   for(auto k=begin;k<end;++k){
+    ++n;v=channel.col(records[k].index).template cast<double>();
+    avg=avg*(1.0-1.0/n)+v/static_cast<double>(n);lo=lo.cwiseMin(v);hi=hi.cwiseMax(v);
+   }
+   ch.out->col(j)=avg.cwiseMax(lo).cwiseMin(hi).template cast<S>();
   }
   begin=end;
  }return out;

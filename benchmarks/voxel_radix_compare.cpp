@@ -6,6 +6,7 @@
 #include <apexcloud/io/io.hpp>
 #include <chrono>
 #include <iomanip>
+#include <map>
 #include <iostream>
 #include <random>
 #include <string>
@@ -89,12 +90,40 @@ template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double
 }
 }
 volatile double checksum=0;
-void equal(const apexcloud::PointCloud<float>&a,const apexcloud::PointCloud<float>&b){
- if(a.points!=b.points||a.attributes!=b.attributes)throw std::runtime_error("full baseline/new output mismatch");
+// Outputs must match exactly, except that the candidate clamps each mean to the
+// range of the averaged values (the baseline's incremental mean could round
+// outside it). Any difference must equal that clamp; the count is reported.
+std::size_t equal(const apexcloud::PointCloud<float>&a,const apexcloud::PointCloud<float>&b,const apexcloud::PointCloud<float>&cloud,double leaf){
+ if(a.points.cols()!=b.points.cols())throw std::runtime_error("cell count mismatch");
+ for(const auto&[name,m]:a.attributes)if(!b.attributes.count(name)||b.attributes.at(name).rows()!=m.rows())throw std::runtime_error("attribute schema mismatch");
+ if(a.points==b.points&&a.attributes==b.attributes)return 0;
+ struct Range{Eigen::Vector3d lo,hi;std::map<std::string,std::pair<Eigen::VectorXd,Eigen::VectorXd>> attr;};
+ std::map<apexcloud::detail::VoxelKey,Range> ranges;
+ for(Eigen::Index i=0;i<cloud.points.cols();++i){
+  const auto key=apexcloud::detail::voxel_key(cloud.points.col(i),leaf);const Eigen::Vector3d p=cloud.points.col(i).cast<double>();
+  auto [it,fresh]=ranges.try_emplace(key);auto& r=it->second;
+  if(fresh){r.lo=r.hi=p;}else{r.lo=r.lo.cwiseMin(p);r.hi=r.hi.cwiseMax(p);}
+  for(const auto&[name,m]:cloud.attributes){const Eigen::VectorXd v=m.col(i).cast<double>();auto [at,f]=r.attr.try_emplace(name,v,v);if(!f){at->second.first=at->second.first.cwiseMin(v);at->second.second=at->second.second.cwiseMax(v);}}
+ }
+ std::size_t clamped=0;auto cell=ranges.begin();  // output cells follow lexicographic key order
+ for(Eigen::Index j=0;j<a.points.cols();++j,++cell){
+  if(cell==ranges.end())throw std::runtime_error("range/cell mismatch");
+  const Eigen::Vector3d expect=a.points.col(j).cast<double>().cwiseMax(cell->second.lo).cwiseMin(cell->second.hi);
+  bool changed=a.points.col(j)!=b.points.col(j);
+  if(expect.cast<float>()!=b.points.col(j))throw std::runtime_error("difference is not the range clamp");
+  for(const auto&[name,m]:a.attributes){
+   const auto&[lo,hi]=cell->second.attr.at(name);const Eigen::VectorXd e=m.col(j).cast<double>().cwiseMax(lo).cwiseMin(hi);
+   if(e.cast<float>()!=b.attributes.at(name).col(j))throw std::runtime_error("attribute difference is not the range clamp");
+   changed=changed||m.col(j)!=b.attributes.at(name).col(j);
+  }
+  clamped+=changed;
+ }
+ return clamped;
 }
 template<class F>double elapsed(F&&f){auto start=std::chrono::steady_clock::now();auto out=f();auto stop=std::chrono::steady_clock::now();double sum=out.points.template cast<double>().sum();for(const auto&[name,a]:out.attributes){(void)name;sum+=a.template cast<double>().sum();}checksum=sum;return std::chrono::duration<double,std::milli>(stop-start).count();}
 void run(const std::string&name,const apexcloud::PointCloud<float>&cloud,double leaf,int repeats){
- auto before=baseline::voxel_downsample(cloud,leaf);auto after=apexcloud::voxel_downsample(cloud,leaf);equal(before,after);
+ auto before=baseline::voxel_downsample(cloud,leaf);auto after=apexcloud::voxel_downsample(cloud,leaf);
+ const auto clamped=equal(before,after,cloud,leaf);if(clamped)std::cerr<<name<<" leaf "<<leaf<<": "<<clamped<<" cells differ only by the range clamp\n";
  // The validated initial calls are the one warmup per implementation.
  std::vector<double> old_times,new_times;
  for(int r=0;r<repeats;++r){
