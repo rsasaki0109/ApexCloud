@@ -130,12 +130,17 @@ template <typename Scalar = float> class KDTree {
     if(first==last)return -1;
     const auto id=static_cast<std::ptrdiff_t>(nodes_.size());
     nodes_.push_back({first,last});
-    if(last-first<=leaf_size_)return id;
+    const bool leaf=last-first<=leaf_size_;
+    // Every internal node needs its box for axis selection; the root's box is
+    // also the search's initial bound, so a root leaf computes it as well.
+    if(leaf&&id!=0)return id;
     Eigen::Vector3d lower=points_.col(order_[first]),upper=lower;
     for(auto pos=first+1;pos<last;++pos){
       lower=lower.cwiseMin(points_.col(order_[pos]));
       upper=upper.cwiseMax(points_.col(order_[pos]));
     }
+    if(id==0){lower_=lower;upper_=upper;}
+    if(leaf)return id;
     int axis=0;auto widest=detail::scaled_difference_square(upper[0],lower[0]);
     for(int d=1;d<3;++d){
       const auto width=detail::scaled_difference_square(upper[d],lower[d]);
@@ -315,7 +320,6 @@ public:
     Eigen::Matrix<double,3,Eigen::Dynamic> reordered(3,points_.cols());
     for(std::size_t pos=0;pos<order_.size();++pos)reordered.col(pos)=points_.col(order_[pos]);
     points_.swap(reordered);
-    if(points_.cols()){lower_=points_.rowwise().minCoeff();upper_=points_.rowwise().maxCoeff();}
   }
   std::size_t size() const noexcept {return order_.size();}
   bool empty() const noexcept {return order_.empty();}
