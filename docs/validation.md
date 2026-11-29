@@ -149,3 +149,14 @@ radius outputs (indices and squared-distance bits), and the first 16 probes per
 fixture pass independent exhaustive references. The external Boreas adapter
 passes its exhaustive k10 check for every query in both builds; ICP accuracy
 checks pass for both builds. Remote CI must run again for this revision.
+
+## Root bounding-box follow-up
+
+All 12 suites pass in Release (Eigen 3.4.0), ASan/UBSan, TSan, Eigen 5.0.0,
+GCC and Clang `-march=native -ffp-contract=fast`, and the PCL/small_gicp build.
+New tests cover queries outside the bounding box on one to three axes, including
+overflowing offsets, against an exhaustive oracle. All recorded commands exited 0.
+Every same-binary query matched `30bf5d4` exactly. The nanoflann adapter
+validated bit-identical distances and an exhaustive oracle on every query.
+Allocation counts remain zero for nearest and reserved kNN. Remote CI must run
+for this revision.
