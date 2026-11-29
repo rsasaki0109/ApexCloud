@@ -56,7 +56,6 @@ def main():
         ]
     rel = lambda p: str(p.relative_to(work.parent)) if isinstance(p, Path) else p
     environment = {
-        'baseline_revision': BASELINE,
         'started_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'compiler': text(['c++', '--version']).splitlines()[0],
         'flags': 'CMake Release -O3 -DNDEBUG -std=gnu++20; no fast-math or architecture flags',
