@@ -341,10 +341,10 @@ template <typename Scalar = float> class KDTree {
   }
   struct Candidate { std::size_t index; detail::ScaledSquaredDistance squared_distance; };
   struct Worse { bool operator()(const Candidate&a,const Candidate&b) const {return detail::scaled_neighbor_less(a,b);} };
-  // k <= 64 keeps an ascending array (in-order extraction): element-wise
-  // insertion up to k=32, binary search plus a bulk shift above. Larger k keeps
-  // a max heap. All order by (scaled distance, original index).
-  static constexpr std::size_t kSortedCandidateLimit=64,kLinearInsertLimit=32;
+  // k <= 64 keeps an ascending array (in-order extraction) with element-wise
+  // insertion; larger k keeps a max heap. Both order by (scaled distance,
+  // original index).
+  static constexpr std::size_t kSortedCandidateLimit=64;
   // The replacement is better than the previous root. One downward sift
   // restores the max heap without pop_heap followed by a second upward sift.
   static void replace_worst(std::vector<Candidate>& heap,const Candidate& candidate) {
@@ -358,7 +358,7 @@ template <typename Scalar = float> class KDTree {
     heap[parent]=candidate;
   }
   // Candidate-set strategy, fixed per query so the hot loop has no extra branch.
-  enum CandidateSet { kHeapSet, kLinearSet, kBinarySet };
+  enum CandidateSet { kHeapSet, kLinearSet };
   template<int Set> static const Candidate& worst(const std::vector<Candidate>& set) {
     if constexpr(Set==kHeapSet)return set.front(); else return set.back();
   }
@@ -369,13 +369,6 @@ template <typename Scalar = float> class KDTree {
       auto pos=set.size()-1;
       while(pos>0&&detail::scaled_neighbor_less(candidate,set[pos-1])){set[pos]=set[pos-1];--pos;}
       set[pos]=candidate;
-    }else if constexpr(Set==kBinarySet){
-      // Larger arrays: binary search, then one bulk shift of the tail.
-      auto pos=std::upper_bound(set.begin(),set.end(),candidate,
-        [](const Candidate& a,const Candidate& b){return detail::scaled_neighbor_less(a,b);});
-      if(set.size()<k){const auto offset=pos-set.begin();set.push_back(candidate);pos=set.begin()+offset;}
-      std::move_backward(pos,set.end()-1,set.end());
-      *pos=candidate;
     }else if(set.size()<k){
       set.push_back(candidate);std::push_heap(set.begin(),set.end(),Worse{});
     }else replace_worst(set,candidate);
@@ -429,19 +422,13 @@ template <typename Scalar = float> class KDTree {
     return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);
   }
   template<int Set> static void insert_plain(std::vector<Neighbor>& set,std::size_t k,const Neighbor& candidate) {
-    if constexpr(Set==kLinearSet){
-      if(set.size()<k)set.push_back(candidate);
-      auto pos=set.size()-1;
-      // Strict distance order first; equal distances (rare) then order by index.
-      while(pos>0&&candidate.squared_distance<set[pos-1].squared_distance){set[pos]=set[pos-1];--pos;}
-      while(pos>0&&candidate.squared_distance==set[pos-1].squared_distance&&candidate.index<set[pos-1].index){set[pos]=set[pos-1];--pos;}
-      set[pos]=candidate;
-    }else{
-      auto pos=std::upper_bound(set.begin(),set.end(),candidate,plain_less);
-      if(set.size()<k){const auto offset=pos-set.begin();set.push_back(candidate);pos=set.begin()+offset;}
-      std::move_backward(pos,set.end()-1,set.end());
-      *pos=candidate;
-    }
+    static_assert(Set==kLinearSet);
+    if(set.size()<k)set.push_back(candidate);
+    auto pos=set.size()-1;
+    // Strict distance order first; equal distances (rare) then order by index.
+    while(pos>0&&candidate.squared_distance<set[pos-1].squared_distance){set[pos]=set[pos-1];--pos;}
+    while(pos>0&&candidate.squared_distance==set[pos-1].squared_distance&&candidate.index<set[pos-1].index){set[pos]=set[pos-1];--pos;}
+    set[pos]=candidate;
   }
   static bool may_contain_plain(const double* offset,const Eigen::Vector3d& q,const Node& n,double worst) {
     if(worst==std::numeric_limits<double>::infinity())return true;  // nearest's sentinel: no bound yet
@@ -729,12 +716,10 @@ public:
     if(k==0) return out;
     workspace.reserve(k);double offset[3];initial_offsets(v,offset);
     if(k<=kSortedCandidateLimit){
-      const bool plain=k<=kLinearInsertLimit?search_knn_plain<kLinearSet>(root_,v,k,out,offset)
-                                           :search_knn_plain<kBinarySet>(root_,v,k,out,offset);
+      const bool plain=search_knn_plain<kLinearSet>(root_,v,k,out,offset);
       if(plain)return out;
       out.clear();initial_offsets(v,offset);
-      if(k<=kLinearInsertLimit)search_knn<kLinearSet>(root_,v,k,heap,offset);
-      else search_knn<kBinarySet>(root_,v,k,heap,offset);
+      search_knn<kLinearSet>(root_,v,k,heap,offset);
       out.resize(heap.size());
       for(std::size_t i=0;i<heap.size();++i)out[i]={heap[i].index,static_cast<double>(heap[i].squared_distance)};
       return out;
