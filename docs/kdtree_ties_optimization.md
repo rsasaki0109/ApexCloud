@@ -136,7 +136,7 @@ Boreas radius is now at parity (0.97–0.99×), and duplicate construction favor
 ApexCloud (1.07–1.36×). Duplicate queries are 2–30× faster with deterministic
 tie order. Volume and thin construction and k64 favor ApexCloud. nanoflann still
 leads volume radius and volume/thin small-k by roughly 7–20% in this run, and
-Boreas nearest/k1/k10 are within ±7%. Absolute times on this VM drift between runs.
+Boreas nearest/k1/k10 range from 0.93× to 1.12× depending on nanoflann leaf size. Absolute times on this VM drift between runs.
 
 Evidence: [1K samples](benchmarks/kdtree_ties_synthetic.csv), [Boreas](benchmarks/kdtree_ties_boreas.csv),
 [summary](benchmarks/kdtree_ties_summary.csv), [10K Boreas](benchmarks/kdtree_ties_batch_boreas.csv),
