@@ -126,3 +126,26 @@ and reserved kNN regions and passes Eigen's no-malloc guard. External Boreas and
 known-transform ICP adapters pass their complete accuracy checks. A new remote CI
 run is required after pushing these kernel changes; previous success does not imply
 its result.
+
+## Cell-bound/leaf-rejection follow-up
+
+The preceding kernel revision's [remote correctness run](https://github.com/rsasaki0109/ApexCloud/actions/runs/46197879797)
+passed. New local results on a different host (shared cloud Xeon VM, GCC 13.3):
+all 12 suites pass in Release (Eigen 3.4.0), ASan/UBSan, TSan, the official
+Eigen 5.0.0 tarball, GCC `-march=native -ffp-contract=fast` and Clang
+`-march=native -ffp-contract=fast -Wall -Wextra` (no KD-header diagnostics).
+
+New spatial tests (see [the report](kdtree_prune_optimization.md)) cover exact
+integer lattices with duplicates and cross-split ties at power-of-two scales
+2^-600 through 2^600, both candidate-set paths (k on either side of 32), boundary
+radii, direct extreme-metric identities and randomized clouds checked against
+an exhaustive oracle that uses the defined metric. The `ad4f851` tree fails the
+extreme-scale tests; this exposed and fixed a pre-existing tie bug in the scaled
+fallback.
+
+All 23 recorded measurement commands completed with exit 0 and empty stderr.
+Every main and 10K-batch query has identical old/new nearest, k1/10/17/64 and
+radius outputs (indices and squared-distance bits), and the first 16 probes per
+fixture pass independent exhaustive references. The external Boreas adapter
+passes its exhaustive k10 check for every query in both builds; ICP accuracy
+checks pass for both builds. Remote CI must run again for this revision.

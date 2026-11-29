@@ -1,0 +1,14 @@
+algorithm,library,dataset,input_n,work_n,threads,warmups,repeats,median_ns,min_ns,max_ns,checksum,equivalence_verified,validation
+snapshot_build_plus_probe,apexcloud,boreas_first_scan,213346,213346,1,1,7,47786690,47582854,48208250,213346.00175452768,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud,boreas_first_scan,213346,256,1,1,7,315339,291228,447573,269.51224435637323,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud_workspace,boreas_first_scan,213346,256,1,1,7,310348,283017,369657,269.51224435637323,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,small_gicp,boreas_first_scan,213346,213346,1,1,7,61940772,61559554,65221526,213346.00175452768,true,all_queries_exhaustive_knn10
+knn10_queries,small_gicp,boreas_first_scan,213346,256,1,1,7,535457,501499,761660,269.51224435637323,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,pcl,boreas_first_scan,213346,213346,1,1,7,45594032,43691720,49429214,213346.00175452768,true,all_queries_exhaustive_knn10
+knn10_queries,pcl,boreas_first_scan,213346,256,1,1,7,496793,410369,601702,269.51224336085579,true,all_queries_exhaustive_knn10
+voxel_centroid_leaf0.5,apexcloud,boreas_first_scan,213346,213346,1,1,7,23098376,22228048,34492917,155298.60561071968,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,small_gicp,boreas_first_scan,213346,213346,1,1,7,19616227,18819231,21094585,155298.60561072073,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,pcl,boreas_first_scan,213346,213346,1,1,7,12924953,8995259,13810856,155298.60547542022,true,all_voxel_keys_and_centroids_float_tolerance
+voxel_centroid_leaf2,apexcloud,boreas_first_scan,213346,213346,1,1,7,30441573,28420121,33042690,12950.470939485134,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,small_gicp,boreas_first_scan,213346,213346,1,1,7,20398708,16081753,21835766,12950.470939485096,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,pcl,boreas_first_scan,213346,213346,1,1,7,9082141,8817187,9977845,12950.470978075909,true,all_voxel_keys_and_centroids_float_tolerance

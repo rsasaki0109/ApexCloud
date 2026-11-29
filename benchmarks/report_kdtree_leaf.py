@@ -12,7 +12,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inputs', nargs='+', type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--candidate-label', default='bucket',
+                        help='implementation label of the candidate rows (bucket or candidate)')
     args = parser.parse_args()
+    label = args.candidate_label
     groups = defaultdict(lambda: defaultdict(dict))
     for path in args.inputs:
         with path.open(newline='') as stream:
@@ -21,21 +24,21 @@ def main():
                     raise ValueError(f'unverified sample in {path}')
                 key = tuple(row[k] for k in ('dataset', 'points', 'queries', 'leaf_size', 'operation'))
                 method, repeat = row['implementation'], int(row['repeat'])
-                if method not in ('baseline', 'bucket') or repeat in groups[key][method]:
+                if method not in ('baseline', label) or repeat in groups[key][method]:
                     raise ValueError(f'invalid or duplicate sample in {path}')
                 groups[key][method][repeat] = (float(row['milliseconds']), row['checksum'])
     if not groups:
         raise ValueError('no samples')
     fields = ['dataset', 'points', 'queries', 'leaf_size', 'operation', 'repeats',
-              'baseline_ms', 'bucket_ms', 'baseline_over_bucket',
-              'baseline_min_ms', 'baseline_max_ms', 'bucket_min_ms', 'bucket_max_ms']
+              'baseline_ms', f'{label}_ms', f'baseline_over_{label}',
+              'baseline_min_ms', 'baseline_max_ms', f'{label}_min_ms', f'{label}_max_ms']
     with args.output.open('w', newline='') as stream:
         writer = csv.writer(stream)
         writer.writerow(fields)
         for key, methods in groups.items():
-            if set(methods) != {'baseline', 'bucket'}:
+            if set(methods) != {'baseline', label}:
                 raise ValueError(f'unpaired methods: {key}')
-            before, after = methods['baseline'], methods['bucket']
+            before, after = methods['baseline'], methods[label]
             if set(before) != set(after) or set(before) != set(range(len(before))):
                 raise ValueError(f'unpaired repeats: {key}')
             if any(before[r][1] != after[r][1] for r in before):
