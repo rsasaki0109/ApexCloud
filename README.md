@@ -153,6 +153,7 @@ Published local data, environment and limitations:
 - [nanoflann exact-search comparison](docs/nanoflann_comparison.md)
 - [KD search root bounding-box bound](docs/kdtree_root_bounds.md)
 - [KD construction, coincident points, k64 and radius reuse](docs/kdtree_build_optimization.md)
+- [KD radius output and tie-aware splits](docs/kdtree_ties_optimization.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
 

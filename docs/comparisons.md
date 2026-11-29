@@ -2,7 +2,17 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: construction, coincident points, k64 and radius reuse
+## Current: direct radius results and tie-aware splits
+
+Same-binary against `9ab5b17`, exact outputs checked for every query: radius
+1.14–1.19× faster on Boreas/thin and 2.9× on duplicates. Duplicate nearest/kNN
+are 4.6–10.7× faster and duplicate construction 1.15×. Volume construction
+measures 0.92× because of the added tie check. Against nanoflann 2.0.2, Boreas
+radius is now at parity and duplicate construction and queries favor ApexCloud.
+Volume radius and volume/thin small-k still favor nanoflann by about 7–20%.
+[Report](kdtree_ties_optimization.md).
+
+## Earlier: construction, coincident points, k64 and radius reuse
 
 Same-binary against `8fa9d84`, exact outputs checked for every query:
 construction 1.20–2.37× faster, duplicate-heavy nearest/kNN 5.9–9.8×, k64
