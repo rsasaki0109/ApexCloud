@@ -1,3 +1,4 @@
+#include <set>
 #include <apexcloud/filters/filters.hpp>
 #include <iostream>
 #include <map>
@@ -106,6 +107,30 @@ int main(){
     const Eigen::Vector3d p(x,-x,x*0.5);
     const auto key=apexcloud::detail::voxel_key(p,leaf);
     if(key[0]!=reference(x,leaf)||key[1]!=reference(-x,leaf)||key[2]!=reference(x*0.5,leaf))throw std::runtime_error("voxel_key fast path mismatch");
+   }
+  }
+ }
+ // Centroids stay inside their cells: identical far-field points exactly on a
+ // cell boundary used to round one ulp outside it via the incremental mean.
+ {
+  for(double base:{147458.0,1179648.0,-147458.5}){
+   for(std::size_t copies:{3,7,11,1000}){
+    apexcloud::PointCloud<double> boundary(copies+2);
+    for(std::size_t i=0;i<copies;++i)boundary.points.col(i)=Eigen::Vector3d(base,0.5,-1.0);
+    boundary.points.col(copies)=Eigen::Vector3d(base+0.25,0.75,-0.75);boundary.points.col(copies+1)=Eigen::Vector3d(base+3,0,0);
+    boundary.attributes["intensity"]=Eigen::MatrixXd::Constant(1,copies+2,7.1);
+    boundary.attributes["rgb"]=Eigen::MatrixXd::Constant(3,copies+2,0.3);
+    for(double leaf:{0.5,2.0}){
+     const auto out=apexcloud::voxel_downsample(boundary,leaf);
+     std::set<apexcloud::detail::VoxelKey> occupied;
+     for(Eigen::Index i=0;i<boundary.points.cols();++i)occupied.insert(apexcloud::detail::voxel_key(boundary.points.col(i),leaf));
+     if(occupied.size()!=out.size())throw std::runtime_error("boundary centroid cell count");
+     for(Eigen::Index j=0;j<out.points.cols();++j)
+      if(!occupied.count(apexcloud::detail::voxel_key(out.points.col(j),leaf)))throw std::runtime_error("centroid left its voxel");
+     // Constant attributes must average to exactly the constant.
+     if((out.attributes.at("intensity").array()!=7.1).any()||(out.attributes.at("rgb").array()!=0.3).any())
+      throw std::runtime_error("constant attribute mean drifted");
+    }
    }
   }
  }
