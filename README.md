@@ -155,6 +155,7 @@ Published local data, environment and limitations:
 - [KD construction, coincident points, k64 and radius reuse](docs/kdtree_build_optimization.md)
 - [KD radius output and tie-aware splits](docs/kdtree_ties_optimization.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
+- [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
 
 There is no blanket claim of outperforming PCL or achieving a 2–10× speedup.

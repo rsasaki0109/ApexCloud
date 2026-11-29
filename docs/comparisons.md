@@ -2,7 +2,16 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: direct radius results and tie-aware splits
+## Current: voxel centroids at parity with PCL
+
+Radix-sorted compact keys, an exact fast voxel key and hoisted attribute channels
+make `voxel_downsample` 2.0–2.7× faster than `115e81b` on uniform and real data,
+with bit-identical outputs; the wide-coordinate fallback is 0.93×. On the Boreas
+adapter, the median of three runs is 6.324 ms for ApexCloud versus 7.100 ms for
+PCL and 16.821 ms for small_gicp at leaf 0.5 m, and 5.471 versus 5.251 and 12.163 ms at
+2 m. [Report](voxel_radix_optimization.md).
+
+## Earlier: direct radius results and tie-aware splits
 
 Same-binary against `9ab5b17`, exact outputs checked for every query: radius
 1.14–1.19× faster on Boreas/thin and 2.9× on duplicates. Duplicate nearest/kNN
