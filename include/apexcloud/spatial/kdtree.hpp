@@ -165,15 +165,36 @@ template <typename Scalar = float> class KDTree {
       const auto width=detail::scaled_difference_square(upper[d],lower[d]);
       if(widest<width){axis=d;widest=width;}
     }
-    // (value, original index) is a total order, so the median and the
-    // membership of each half are unique regardless of partition details.
+    // Median by axis value. Without ties this is the plain median split.
     const auto mid=first+(last-first)/2;
     std::nth_element(records.begin()+first,records.begin()+mid,records.begin()+last,
-      [axis](const BuildRecord& a,const BuildRecord& b){return a.p[axis]<b.p[axis]||
-        (a.p[axis]==b.p[axis]&&a.index<b.index);});
-    nodes_[id].axis=axis;nodes_[id].split=records[mid].p[axis];
-    build(records,first,mid);
-    const auto right=build(records,mid,last);nodes_[id].right=right;
+      [axis](const BuildRecord& a,const BuildRecord& b){return a.p[axis]<b.p[axis];});
+    const double split=records[mid].p[axis];
+    auto boundary=mid;
+    // Read-only tie check; equal values may sit on both sides of mid.
+    std::size_t equal_left=0,equal_right=0;
+    for(auto pos=first;pos<mid;++pos)equal_left+=records[pos].p[axis]==split;
+    for(auto pos=mid+1;pos<last;++pos)equal_right+=records[pos].p[axis]==split;
+    if(equal_left+equal_right){
+      // Gather the equal run [lo, hi) around mid.
+      std::partition(records.begin()+first,records.begin()+mid,[axis,split](const BuildRecord& r){return r.p[axis]<split;});
+      std::partition(records.begin()+mid,records.begin()+last,[axis,split](const BuildRecord& r){return r.p[axis]==split;});
+      const auto lo=mid-equal_left,hi=mid+1+equal_right;
+      // Put the whole run on one side when both sides keep at least a quarter
+      // of the points, so copies of one coordinate stay together. Otherwise
+      // split the run by original index at the median.
+      const auto quarter=(last-first)/4;
+      auto balanced=[&](std::size_t b){return b>first&&b<last&&b-first>=quarter&&last-b>=quarter;};
+      const bool use_lo=balanced(lo),use_hi=balanced(hi);
+      if(use_lo&&(!use_hi||mid-lo<=hi-mid))boundary=lo;
+      else if(use_hi)boundary=hi;
+      else std::nth_element(records.begin()+lo,records.begin()+mid,records.begin()+hi,
+        [](const BuildRecord& a,const BuildRecord& b){return a.index<b.index;});
+    }
+    // Left values are <= split and right values are >= split for every choice.
+    nodes_[id].axis=axis;nodes_[id].split=split;
+    build(records,first,boundary);
+    const auto right=build(records,boundary,last);nodes_[id].right=right;
     return id;
   }
   template <typename Derived> static Eigen::Vector3d query(const Eigen::MatrixBase<Derived>& q) {
@@ -327,6 +348,44 @@ template <typename Scalar = float> class KDTree {
     if(may_contain(offset,q,n,best.squared_distance))search_nearest(far,q,best,offset);
     offset[n.axis]=previous;
   }
+  // True when the stored distance of reordered point `pos` is its plain value.
+  bool ordinary_point(std::size_t pos,const Eigen::Vector3d& q,double plain) const {
+    const double* p=points_.data()+3*pos;
+    return plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(p[0]-q[0])&&
+           detail::ordinary_delta(p[1]-q[1])&&detail::ordinary_delta(p[2]-q[2]);
+  }
+  // Radius search for an ordinary squared radius r2 (exponent 0), writing
+  // {index, distance} directly. It stops and returns false at the first
+  // non-ordinary distance; the caller then reruns the exact scaled search.
+  bool search_radius_plain(std::ptrdiff_t id,const Eigen::Vector3d&q,const detail::ScaledSquaredDistance& r2,double limit,std::vector<Neighbor>& out,double* offset) const {
+    const auto& n=nodes_[id];
+    if(n.axis<0){
+      const double* data=points_.data();const double r2v=r2.value;
+      if(n.axis==kCoincidentLeaf){
+        const double plain=plain_squared_distance(data+3*n.first,q);
+        if(reject(plain,limit))return true;
+        if(!ordinary_point(n.first,q,plain))return false;
+        if(plain<=r2v)for(auto pos=n.first;pos<n.last;++pos)out.push_back({order_[pos],plain});
+        return true;
+      }
+      for(auto pos=n.first;pos<n.last;++pos){
+        const double plain=plain_squared_distance(data+3*pos,q);
+        if(reject(plain,limit))continue;
+        // Zero deltas are ordinary, so identical coordinates stay on this path.
+        if(!ordinary_point(pos,q,plain))return false;
+        if(plain<=r2v)out.push_back({order_[pos],plain});
+      }
+      return true;
+    }
+    const bool left_first=q[n.axis]<=n.split;
+    const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
+    if(!search_radius_plain(near,q,r2,limit,out,offset))return false;
+    const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
+    bool ok=true;
+    if(may_contain(offset,q,n,r2))ok=search_radius_plain(far,q,r2,limit,out,offset);
+    offset[n.axis]=previous;
+    return ok;
+  }
   void search_radius(std::ptrdiff_t id,const Eigen::Vector3d&q,detail::ScaledSquaredDistance r2,std::vector<Candidate>& out,double* offset) const {
     const auto& n=nodes_[id];
     if(n.axis<0){
@@ -432,7 +491,20 @@ public:
     if(!std::isfinite(r)||r<0) throw std::invalid_argument("radius must be finite and nonnegative");
     auto& candidates=workspace.candidates_;auto& out=workspace.results_;
     candidates.clear();out.clear();
-    if(!empty()){double offset[3];initial_offsets(v,offset);search_radius(root_,v,detail::scaled_square(r),candidates,offset);}
+    if(empty())return out;
+    const auto r2=detail::scaled_square(r);double offset[3];
+    if(r2.exponent==0){
+      // Common case: every distance is ordinary, so results are written and
+      // sorted directly as (double distance, original index).
+      initial_offsets(v,offset);
+      if(search_radius_plain(root_,v,r2,plain_limit(r2),out,offset)){
+        std::sort(out.begin(),out.end(),[](const Neighbor& a,const Neighbor& b){
+          return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
+        return out;
+      }
+      out.clear();
+    }
+    initial_offsets(v,offset);search_radius(root_,v,r2,candidates,offset);
     std::sort(candidates.begin(),candidates.end(),[](const auto&a,const auto&b){return detail::scaled_neighbor_less(a,b);});
     out.resize(candidates.size());
     for(std::size_t i=0;i<candidates.size();++i)out[i]={candidates[i].index,static_cast<double>(candidates[i].squared_distance)};

@@ -19,7 +19,7 @@ implicitly transformed as normals: transform changes XYZ and preserves channels.
 
 Core statistics reject nonfinite coordinates. Empty centroid/covariance is undefined
 and raises an exception; an empty bounding box is optional. Covariance is population
-covariance. KD-tree selects the widest occupied axis at each median split and stores an owning
+covariance. KD-tree selects the widest occupied axis at each median split (when the median value is tied, the split moves to the edge of the equal-value run if both sides keep at least a quarter of the points) and stores an owning
 coordinate snapshot to avoid dangling references and stale indexes after caller
 mutations. Its default leaves hold at most 16 points; callers can choose any positive
 leaf size. Coordinates are reordered into contiguous leaf ranges, while a separate
