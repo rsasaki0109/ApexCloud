@@ -114,6 +114,13 @@ template <typename Scalar = float> class KDTree {
   std::vector<Node> nodes_;
   std::ptrdiff_t root_=-1;
   std::size_t leaf_size_;
+  // Bounding box of all points. Initial per-axis offsets from the query to it
+  // bound every point's delta, so cells inherit them until a split replaces
+  // that axis (a split inside the box is never closer to q than the box).
+  Eigen::Vector3d lower_=Eigen::Vector3d::Zero(),upper_=Eigen::Vector3d::Zero();
+  void initial_offsets(const Eigen::Vector3d& q,double* offset) const {
+    for(int d=0;d<3;++d)offset[d]=q[d]<lower_[d]?q[d]-lower_[d]:(q[d]>upper_[d]?q[d]-upper_[d]:0.0);
+  }
   std::size_t node_count(std::size_t n) const {
     if(!n)return 0;
     if(n<=leaf_size_)return 1;
@@ -308,6 +315,7 @@ public:
     Eigen::Matrix<double,3,Eigen::Dynamic> reordered(3,points_.cols());
     for(std::size_t pos=0;pos<order_.size();++pos)reordered.col(pos)=points_.col(order_[pos]);
     points_.swap(reordered);
+    if(points_.cols()){lower_=points_.rowwise().minCoeff();upper_=points_.rowwise().maxCoeff();}
   }
   std::size_t size() const noexcept {return order_.size();}
   bool empty() const noexcept {return order_.empty();}
@@ -317,7 +325,7 @@ public:
     auto& heap=workspace.candidates_;auto& out=workspace.results_;
     heap.clear();out.clear();k=std::min(k,size());
     if(k==0) return out;
-    workspace.reserve(k);double offset[3]={0,0,0};
+    workspace.reserve(k);double offset[3];initial_offsets(v,offset);
     if(k<=kSortedCandidateLimit){
       search_knn<true>(root_,v,k,heap,offset);
       out.resize(heap.size());
@@ -339,7 +347,7 @@ public:
   }
   template<typename Derived> std::optional<Neighbor> nearest(const Eigen::MatrixBase<Derived>&q) const {
     const auto v=query(q);if(empty())return std::nullopt;
-    Candidate best{order_[0],detail::wide_squared_distance(points_.col(0),v)};double offset[3]={0,0,0};
+    Candidate best{order_[0],detail::wide_squared_distance(points_.col(0),v)};double offset[3];initial_offsets(v,offset);
     search_nearest(root_,v,best,offset);
     return Neighbor{best.index,static_cast<double>(best.squared_distance)};
   }
@@ -348,7 +356,7 @@ public:
     const auto v=query(q);
     if(!std::isfinite(r)||r<0) throw std::invalid_argument("radius must be finite and nonnegative");
     std::vector<Candidate> candidates;
-    if(!empty()){double offset[3]={0,0,0};search_radius(root_,v,detail::scaled_square(r),candidates,offset);}
+    if(!empty()){double offset[3];initial_offsets(v,offset);search_radius(root_,v,detail::scaled_square(r),candidates,offset);}
     std::sort(candidates.begin(),candidates.end(),[](const auto&a,const auto&b){return detail::scaled_neighbor_less(a,b);});
     std::vector<Neighbor> out;out.reserve(candidates.size());
     for(const auto&h:candidates)out.push_back({h.index,static_cast<double>(h.squared_distance)});
