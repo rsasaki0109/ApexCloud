@@ -87,6 +87,16 @@ static void verify_hits(const Cloud& c,const Eigen::Vector3d& q,const std::vecto
  }
  // Equal-distance ties may legitimately return a different original index.
 }
+// Competitor outputs that fail the oracle (e.g. coordinate ranges beyond a
+// packed voxel key) are reported as an unverified row without timing.
+static bool voxel_valid(const Cloud& c,const std::map<Key,Accum>& oracle,double leaf,double tolerance,
+                        const char* algorithm,const char* library,std::size_t n) {
+ try { verify_voxel(c,oracle,leaf,tolerance); return true; }
+ catch(const std::exception& e) {
+  std::cout<<algorithm<<','<<library<<",boreas_first_scan,"<<n<<','<<n<<",1,0,0,,,,,false,failed_oracle:"<<e.what()<<'\n';
+  return false;
+ }
+}
 template<class F> static void measure(const char* algorithm,const char* library,std::size_t n,std::size_t work,
                                       std::size_t repeats,const char* validation,F fn) {
  const double expected=fn(); sink=expected; std::vector<double> ns;
@@ -161,15 +171,16 @@ int main(int argc,char** argv) { try {
   const char* algorithm=leaf==.5?"voxel_centroid_leaf0.5":"voxel_centroid_leaf2";
   measure(algorithm,"apexcloud",cloud.size(),cloud.size(),repeats,"all_voxel_keys_and_centroids",[&]{return checksum(apexcloud::voxel_downsample(cloud,leaf));});
 #ifdef APEXCLOUD_LIDAR_SMALL_GICP
-  auto small=small_gicp::voxelgrid_sampling<Cloud>(cloud,leaf); verify_voxel(*small,oracle,leaf,1e-11);
-  measure(algorithm,"small_gicp",cloud.size(),cloud.size(),repeats,"all_voxel_keys_and_centroids",[&]{return checksum(*small_gicp::voxelgrid_sampling<Cloud>(cloud,leaf));});
+  auto small=small_gicp::voxelgrid_sampling<Cloud>(cloud,leaf);
+  if(voxel_valid(*small,oracle,leaf,1e-11,algorithm,"small_gicp",cloud.size()))
+   measure(algorithm,"small_gicp",cloud.size(),cloud.size(),repeats,"all_voxel_keys_and_centroids",[&]{return checksum(*small_gicp::voxelgrid_sampling<Cloud>(cloud,leaf));});
 #endif
 #ifdef APEXCLOUD_LIDAR_PCL
   auto run_pcl=[&]{pcl::VoxelGrid<pcl::PointXYZ> filter;filter.setInputCloud(pcl_cloud);filter.setLeafSize(leaf,leaf,leaf);PclCloud out;filter.filter(out);return out;};
   auto pcl_output=run_pcl(); Cloud pcl_as_double(pcl_output.size());
   for(std::size_t i=0;i<pcl_output.size();++i)pcl_as_double.points.col(i)<<pcl_output[i].x,pcl_output[i].y,pcl_output[i].z;
-  verify_voxel(pcl_as_double,oracle,leaf,2e-5);
-  measure(algorithm,"pcl",cloud.size(),cloud.size(),repeats,"all_voxel_keys_and_centroids_float_tolerance",[&]{auto out=run_pcl();double sum=out.size();for(const auto& p:out)sum+=double(p.x)*.73+double(p.y)*.41+double(p.z)*.29;return sum;});
+  if(voxel_valid(pcl_as_double,oracle,leaf,2e-5,algorithm,"pcl",cloud.size()))
+   measure(algorithm,"pcl",cloud.size(),cloud.size(),repeats,"all_voxel_keys_and_centroids_float_tolerance",[&]{auto out=run_pcl();double sum=out.size();for(const auto& p:out)sum+=double(p.x)*.73+double(p.y)*.41+double(p.z)*.29;return sum;});
 #endif
  }
  } catch(const std::exception& e) { std::cerr<<"LiDAR comparison failed: "<<e.what()<<'\n'; return 1; }
