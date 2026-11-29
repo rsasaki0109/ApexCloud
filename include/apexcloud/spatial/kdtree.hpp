@@ -335,6 +335,71 @@ template <typename Scalar = float> class KDTree {
     if(bound>=kMinBound&&bound<=kMaxBound)return detail::ScaledSquaredDistance{bound*kBoundShrink,0}<=limit;
     return detail::scaled_difference_square(q[n.axis],n.split)<=limit;
   }
+  // Plain kNN path for the common case in which every examined distance is
+  // ordinary: candidates are the public {index, double distance} pairs, ordered
+  // by (distance, index), which equals the scaled order for exponent-0 values.
+  // Returns false at the first non-ordinary distance; the caller then reruns the
+  // exact scaled search, so results never differ.
+  static bool plain_less(const Neighbor& a,const Neighbor& b) {
+    return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);
+  }
+  template<int Set> static void insert_plain(std::vector<Neighbor>& set,std::size_t k,const Neighbor& candidate) {
+    if constexpr(Set==kLinearSet){
+      if(set.size()<k)set.push_back(candidate);
+      auto pos=set.size()-1;
+      while(pos>0&&plain_less(candidate,set[pos-1])){set[pos]=set[pos-1];--pos;}
+      set[pos]=candidate;
+    }else{
+      auto pos=std::upper_bound(set.begin(),set.end(),candidate,plain_less);
+      if(set.size()<k){const auto offset=pos-set.begin();set.push_back(candidate);pos=set.begin()+offset;}
+      std::move_backward(pos,set.end()-1,set.end());
+      *pos=candidate;
+    }
+  }
+  static bool may_contain_plain(const double* offset,const Eigen::Vector3d& q,const Node& n,double worst) {
+    const double bound=offset[0]*offset[0]+offset[1]*offset[1]+offset[2]*offset[2];
+    if(bound>=kMinBound&&bound<=kMaxBound)return bound*kBoundShrink<=worst;
+    return detail::scaled_difference_square(q[n.axis],n.split)<=detail::ScaledSquaredDistance{worst,0};
+  }
+  template<int Set> bool search_knn_plain(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Neighbor>& set,double* offset) const {
+    const auto& n=nodes_[id];
+    if(n.axis<0){
+      const double* data=points_.data();
+      double limit=set.size()<k?std::numeric_limits<double>::infinity():set.back().squared_distance*kRejectSlack;
+      if(n.axis==kCoincidentLeaf){
+        const double plain=plain_squared_distance(data+3*n.first,q);
+        if(reject(plain,limit))return true;
+        if(!ordinary_point(n.first,q,plain))return false;
+        for(auto pos=n.first;pos<n.last;++pos){
+          const Neighbor candidate{order_[pos],plain};
+          if(set.size()==k&&!plain_less(candidate,set.back()))break;
+          insert_plain<Set>(set,k,candidate);
+        }
+        return true;
+      }
+      for(auto pos=n.first;pos<n.last;++pos){
+        const double* p=data+3*pos;
+        const double dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
+        const double plain=detail::plain_square_sum(dx,dy,dz);
+        if(reject(plain,limit))continue;
+        if(!(plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(dx)&&detail::ordinary_delta(dy)&&detail::ordinary_delta(dz)))return false;
+        const Neighbor candidate{order_[pos],plain};
+        if(set.size()<k||plain_less(candidate,set.back())){
+          insert_plain<Set>(set,k,candidate);
+          if(set.size()==k)limit=set.back().squared_distance*kRejectSlack;
+        }
+      }
+      return true;
+    }
+    const bool left_first=q[n.axis]<=n.split;
+    const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
+    if(!search_knn_plain<Set>(near,q,k,set,offset))return false;
+    const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
+    bool ok=true;
+    if(set.size()<k||may_contain_plain(offset,q,n,set.back().squared_distance))ok=search_knn_plain<Set>(far,q,k,set,offset);
+    offset[n.axis]=previous;
+    return ok;
+  }
   template<int Set> void search_knn(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Candidate>& set,double* offset) const {
     const auto& n=nodes_[id];
     if(n.axis<0){
@@ -512,6 +577,10 @@ public:
     if(k==0) return out;
     workspace.reserve(k);double offset[3];initial_offsets(v,offset);
     if(k<=kSortedCandidateLimit){
+      const bool plain=k<=kLinearInsertLimit?search_knn_plain<kLinearSet>(root_,v,k,out,offset)
+                                           :search_knn_plain<kBinarySet>(root_,v,k,out,offset);
+      if(plain)return out;
+      out.clear();initial_offsets(v,offset);
       if(k<=kLinearInsertLimit)search_knn<kLinearSet>(root_,v,k,heap,offset);
       else search_knn<kBinarySet>(root_,v,k,heap,offset);
       out.resize(heap.size());
