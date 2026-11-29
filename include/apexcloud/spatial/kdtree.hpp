@@ -57,6 +57,12 @@ template <class A, class B> inline bool scaled_neighbor_less(const A& a, const B
 // bit-identical at any coordinate scale and the result is monotone in each
 // |delta|. Identical coordinates give an ordinary zero.
 inline constexpr double kMinOrdinaryDelta=0x1p-511;
+// The single ordinary-arithmetic expression for a squared distance. Every
+// distance in the library goes through it, so floating-point contraction
+// settings affect all code paths identically.
+inline double plain_square_sum(double dx,double dy,double dz) {
+  double sum=0;sum+=dx*dx;sum+=dy*dy;sum+=dz*dz;return sum;
+}
 inline bool ordinary_delta(double delta) {return delta==0||std::abs(delta)>=kMinOrdinaryDelta;}
 // a-b as value*2^exponent, correctly rounded as with an unbounded exponent.
 struct ScaledDelta { double value=0; int exponent=0; };
@@ -93,9 +99,9 @@ template <class A, class B>
 ScaledSquaredDistance wide_squared_distance(const Eigen::MatrixBase<A>& a, const Eigen::MatrixBase<B>& b) {
   // Most queries need only an ordinary squared norm; scaling is evaluated only
   // outside the range where ordinary arithmetic is exact-exponent arithmetic.
-  double sum=0;bool ordinary=true;
-  for(int d=0;d<3;++d){const double av=a.derived().coeff(d),bv=b.derived().coeff(d),delta=av-bv;
-    sum+=delta*delta;ordinary=ordinary&&ordinary_delta(delta);}
+  double delta[3];bool ordinary=true;
+  for(int d=0;d<3;++d){delta[d]=double(a.derived().coeff(d))-double(b.derived().coeff(d));ordinary=ordinary&&ordinary_delta(delta[d]);}
+  const double sum=plain_square_sum(delta[0],delta[1],delta[2]);
   if(ordinary&&sum<=std::numeric_limits<double>::max())return {sum,0};
   ScaledDelta deltas[3];
   for(int d=0;d<3;++d)deltas[d]=scaled_delta(a.derived().coeff(d),b.derived().coeff(d));
@@ -221,8 +227,7 @@ template <typename Scalar = float> class KDTree {
   // the fast path of detail::wide_squared_distance. An ordinary value is that
   // function's exact result; other values take the scaled fallback.
   static double plain_squared_distance(const double* p,const Eigen::Vector3d& q) {
-    const double dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
-    double sum=0;sum+=dx*dx;sum+=dy*dy;sum+=dz*dz;return sum;
+    return detail::plain_square_sum(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
   }
 
   // Distance of reordered point `pos`, reusing an already computed plain value
@@ -413,7 +418,7 @@ public:
   }
   template<typename Derived> std::optional<Neighbor> nearest(const Eigen::MatrixBase<Derived>&q) const {
     const auto v=query(q);if(empty())return std::nullopt;
-    Candidate best{order_[0],detail::wide_squared_distance(points_.col(0),v)};double offset[3];initial_offsets(v,offset);
+    Candidate best{order_[0],stored_distance(0,v,plain_squared_distance(points_.data(),v))};double offset[3];initial_offsets(v,offset);
     search_nearest(root_,v,best,offset);
     return Neighbor{best.index,static_cast<double>(best.squared_distance)};
   }
