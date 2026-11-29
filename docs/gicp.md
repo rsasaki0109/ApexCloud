@@ -177,3 +177,12 @@ than small_gicp on the autumn and winter scans (previously 1.18–1.22×) and
 small_gicp on the real scans. Evidence: `plainknn_*`, `gicp_v2_*` and
 [environment](benchmarks/gicp_v2_environment.json); reproduce with
 `python3 benchmarks/run_gicp_v2.py --work work --output results`.
+
+## Follow-up: plain nearest
+
+A plain-double `nearest` path and cheaper candidate insertion changed the
+single-thread ratio to small_gicp, measured in the same process:
+- Aeva: from 1.05–1.12 to 0.87–0.92 (now faster).
+- Velodyne scans: from 1.06–1.13 to 1.00–1.13.
+
+Poses and iteration counts are unchanged. [Report](kdtree_gap_followup.md).

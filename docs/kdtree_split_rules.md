@@ -83,3 +83,11 @@ remaining gap is open.
 Evidence: `kdtree_split_*` files, [summary](benchmarks/kdtree_split_summary.csv)
 and [environment](benchmarks/kdtree_split_environment.json). Reproduce with
 `python3 benchmarks/run_kdtree_split.py --work work --output results`.
+
+## Follow-up
+
+See the [gap follow-up](kdtree_gap_followup.md):
+- With the midpoint rule, Aeva nearest and k64 are now faster than nanoflann in
+  the same process.
+- k10 remains 1.16× slower.
+- An adaptive median/midpoint rule was measured and rejected.

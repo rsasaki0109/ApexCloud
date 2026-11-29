@@ -4,8 +4,10 @@
 #include <apexcloud/core/cloud.hpp>
 #include <apexcloud/parallel/parallel.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <thread>
@@ -147,11 +149,96 @@ template <typename Scalar = float> class KDTree {
   // Construction partitions contiguous records instead of indices into the
   // coordinate matrix, avoiding an indirection per comparison and box update.
   struct BuildRecord { double p[3]; std::size_t index; };
-  static void record_box(const std::vector<BuildRecord>& records,std::size_t first,std::size_t last,double* lower,double* upper) {
+  static void record_box(const BuildRecord* records,std::size_t first,std::size_t last,double* lower,double* upper) {
     for(int d=0;d<3;++d)lower[d]=upper[d]=records[first].p[d];
     for(auto pos=first+1;pos<last;++pos)for(int d=0;d<3;++d){
       const double v=records[pos].p[d];lower[d]=std::min(lower[d],v);upper[d]=std::max(upper[d],v);
     }
+  }
+  // Large ranges are processed in fixed blocks whose layout depends only on the
+  // range, never on the thread count, so every result below is identical for
+  // any number of workers.
+  static constexpr std::size_t kBuildBlock=16384;
+  static std::size_t build_blocks(std::size_t first,std::size_t last) {return (last-first+kBuildBlock-1)/kBuildBlock;}
+  static void parallel_box(const BuildRecord* records,std::size_t first,std::size_t last,double* box,std::size_t workers) {
+    if(workers<=1||last-first<2*kBuildBlock){record_box(records,first,last,box,box+3);return;}
+    const auto blocks=build_blocks(first,last);
+    std::vector<std::array<double,6>> parts(blocks);
+    parallel_for(blocks,[&](std::size_t b){
+      record_box(records,first+b*kBuildBlock,std::min(last,first+(b+1)*kBuildBlock),parts[b].data(),parts[b].data()+3);
+    },std::min(workers,blocks));
+    for(int d=0;d<6;++d)box[d]=parts[0][d];
+    for(std::size_t b=1;b<blocks;++b)for(int d=0;d<3;++d){box[d]=std::min(box[d],parts[b][d]);box[3+d]=std::max(box[3+d],parts[b][3+d]);}
+  }
+  // In-place partition (true elements first) of a large range: each block is
+  // partitioned on its own, then misplaced elements are swapped pairwise in
+  // block order. Returns the boundary.
+  template<class Predicate>
+  static std::size_t block_partition(BuildRecord* records,std::size_t first,std::size_t last,Predicate pred,std::size_t workers) {
+    if(last-first<2*kBuildBlock)
+      return static_cast<std::size_t>(std::partition(records+first,records+last,pred)-records);
+    const auto blocks=build_blocks(first,last);
+    std::vector<std::size_t> split(blocks);
+    parallel_for(blocks,[&](std::size_t b){
+      const auto lo=first+b*kBuildBlock,hi=std::min(last,first+(b+1)*kBuildBlock);
+      split[b]=static_cast<std::size_t>(std::partition(records+lo,records+hi,pred)-records);
+    },std::min(workers,blocks));
+    std::size_t boundary=first;
+    for(std::size_t b=0;b<blocks;++b)boundary+=split[b]-(first+b*kBuildBlock);
+    // False elements left of the boundary and true elements right of it, as
+    // ordered lists of segments; their totals are equal.
+    struct Segment {std::size_t begin,end,before;};
+    std::vector<Segment> wrong_left,wrong_right;std::size_t left_total=0,right_total=0;
+    for(std::size_t b=0;b<blocks;++b){
+      const auto lo=first+b*kBuildBlock,hi=std::min(last,first+(b+1)*kBuildBlock);
+      const auto fb=split[b],fe=std::min(hi,boundary);
+      if(fb<fe){wrong_left.push_back({fb,fe,left_total});left_total+=fe-fb;}
+      const auto tb=std::max(lo,boundary),te=split[b];
+      if(tb<te){wrong_right.push_back({tb,te,right_total});right_total+=te-tb;}
+    }
+    if(left_total!=right_total)throw std::logic_error("KDTree block partition mismatch");
+    if(!left_total)return boundary;
+    auto locate=[](const std::vector<Segment>& list,std::size_t rank){
+      auto it=std::upper_bound(list.begin(),list.end(),rank,[](std::size_t r,const Segment& s){return r<s.before;});
+      return static_cast<std::size_t>(it-list.begin())-1;
+    };
+    const auto pieces=std::max<std::size_t>(1,std::min(blocks,left_total/kBuildBlock));
+    parallel_for(pieces,[&](std::size_t piece){
+      const auto rb=left_total*piece/pieces,re=left_total*(piece+1)/pieces;
+      if(rb==re)return;
+      auto li=locate(wrong_left,rb),ri=locate(wrong_right,rb);
+      auto lp=wrong_left[li].begin+(rb-wrong_left[li].before),rp=wrong_right[ri].begin+(rb-wrong_right[ri].before);
+      for(auto r=rb;r<re;++r){
+        if(lp==wrong_left[li].end){++li;lp=wrong_left[li].begin;}
+        if(rp==wrong_right[ri].end){++ri;rp=wrong_right[ri].begin;}
+        std::swap(records[lp++],records[rp++]);
+      }
+    },std::min(workers,pieces));
+    return boundary;
+  }
+  // Places the value-order statistic at `mid` with values <= it before and >= it
+  // after, like nth_element by value. Large ranges first narrow the range around
+  // `mid` with two pivots from a fixed sample (block partitions), then finish
+  // with nth_element on the remainder.
+  static void select_median(BuildRecord* records,std::size_t first,std::size_t mid,std::size_t last,int axis,std::size_t workers) {
+    auto lo=first,hi=last;
+    constexpr std::size_t kSample=1024,kMargin=64;
+    while(hi-lo>=kParallelBuildMin){
+      const auto n=hi-lo;
+      std::array<double,kSample> sample;
+      for(std::size_t i=0;i<kSample;++i)sample[i]=records[lo+(2*i+1)*n/(2*kSample)].p[axis];
+      std::sort(sample.begin(),sample.end());
+      const auto rank=(mid-lo)*kSample/n;
+      const double p1=sample[rank>kMargin?rank-kMargin:0],p2=sample[std::min(kSample-1,rank+kMargin)];
+      const auto a=block_partition(records,lo,hi,[axis,p1](const BuildRecord& r){return r.p[axis]<p1;},workers);
+      if(mid<a){hi=a;continue;}
+      const auto b=block_partition(records,a,hi,[axis,p2](const BuildRecord& r){return r.p[axis]<=p2;},workers);
+      if(mid>=b){lo=b;continue;}
+      const bool stalled=a==lo&&b==hi;
+      lo=a;hi=b;
+      if(stalled){if(p1==p2)return;break;}  // all values equal, or concentrated within [p1, p2]
+    }
+    std::nth_element(records+lo,records+mid,records+hi,[axis](const BuildRecord& x,const BuildRecord& y){return x.p[axis]<y.p[axis];});
   }
   // `box`, when given, is the precomputed {lower[3], upper[3]} of the range.
   // Nodes are appended to `nodes` in preorder. With spawn_depth > 0 the two
@@ -159,7 +246,7 @@ template <typename Scalar = float> class KDTree {
   // spliced afterwards; record ranges are disjoint and each range is processed
   // exactly as in a serial build, so the tree is identical for any thread count.
   static constexpr std::size_t kParallelBuildMin=32768;
-  std::ptrdiff_t build(std::vector<BuildRecord>& records,std::size_t first,std::size_t last,const double* box,
+  std::ptrdiff_t build(BuildRecord* records,std::size_t first,std::size_t last,const double* box,
                        std::vector<Node>& nodes,bool root,unsigned spawn_depth) {
     if(first==last)return -1;
     const auto id=static_cast<std::ptrdiff_t>(nodes.size());
@@ -169,15 +256,16 @@ template <typename Scalar = float> class KDTree {
     // also the search's initial bound, so a root leaf computes it as well.
     if(leaf&&!root)return id;
     double lower[3],upper[3];
+    const std::size_t workers=spawn_depth>0?std::size_t{1}<<spawn_depth:1;
     if(box){for(int d=0;d<3;++d){lower[d]=box[d];upper[d]=box[3+d];}}
-    else record_box(records,first,last,lower,upper);
+    else{double b[6];parallel_box(records,first,last,b,workers);for(int d=0;d<3;++d){lower[d]=b[d];upper[d]=b[3+d];}}
     if(root){lower_=Eigen::Vector3d(lower[0],lower[1],lower[2]);upper_=Eigen::Vector3d(upper[0],upper[1],upper[2]);}
     if(leaf)return id;
     // Identical coordinates (== on every axis, so +0/-0 give equal distances):
     // one leaf ordered by original index. Every point has the same distance, so
     // searches take points in index order and stop at the first rejection.
     if(lower[0]==upper[0]&&lower[1]==upper[1]&&lower[2]==upper[2]){
-      std::sort(records.begin()+first,records.begin()+last,[](const BuildRecord& a,const BuildRecord& b){return a.index<b.index;});
+      std::sort(records+first,records+last,[](const BuildRecord& a,const BuildRecord& b){return a.index<b.index;});
       nodes[id].axis=kCoincidentLeaf;return id;
     }
     int axis=0;auto widest=detail::scaled_difference_square(upper[0],lower[0]);
@@ -191,8 +279,7 @@ template <typename Scalar = float> class KDTree {
       // An overflowing span or a nearly empty side falls back to the median below.
       const double middle=lower[axis]+(upper[axis]-lower[axis])*0.5;
       if(std::isfinite(middle)){
-        boundary=static_cast<std::size_t>(std::partition(records.begin()+first,records.begin()+last,
-          [axis,middle](const BuildRecord& r){return r.p[axis]<middle;})-records.begin());
+        boundary=block_partition(records,first,last,[axis,middle](const BuildRecord& r){return r.p[axis]<middle;},workers);
         split=middle;
         // Bound the depth (~64 ln n) on pathological spacings: a side with less
         // than 1/64 of the points takes the median split instead.
@@ -202,23 +289,21 @@ template <typename Scalar = float> class KDTree {
     if(boundary==first||boundary==last){
       // Median by axis value. Without ties this is the plain median split.
       const auto mid=first+(last-first)/2;
-      std::nth_element(records.begin()+first,records.begin()+mid,records.begin()+last,
-        [axis](const BuildRecord& a,const BuildRecord& b){return a.p[axis]<b.p[axis];});
+      select_median(records,first,mid,last,axis,workers);
       split=records[mid].p[axis];boundary=mid;
       // The left child's box doubles as the tie check: copies of the median value
       // are split across children only if the left half reaches it. Otherwise all
       // of them are already on the right and the box is passed down unchanged.
       bool left_ties=false;
       const bool left_internal=mid-first>leaf_size_;
-      if(left_internal){record_box(records,first,mid,left_box,left_box+3);left_ties=left_box[3+axis]==split;}
+      if(left_internal){parallel_box(records,first,mid,left_box,workers);left_ties=left_box[3+axis]==split;}
       else{double high=records[first].p[axis];for(auto pos=first+1;pos<mid;++pos)high=std::max(high,records[pos].p[axis]);left_ties=high==split;}
       if(left_ties){
         // One partition of the left half finds where the equal run starts. Move
         // the boundary there (all copies of the median value go right) when the
         // left side keeps at least a quarter of the points; otherwise keep the
         // median. Either split is valid, since search never relies on tie layout.
-        const auto lo=static_cast<std::size_t>(std::partition(records.begin()+first,records.begin()+mid,
-          [axis,split](const BuildRecord& r){return r.p[axis]<split;})-records.begin());
+        const auto lo=block_partition(records,first,mid,[axis,split](const BuildRecord& r){return r.p[axis]<split;},workers);
         if(lo>first&&lo-first>=(last-first)/4)boundary=lo;
       }
       left_hint=left_internal&&boundary==mid?left_box:nullptr;
@@ -256,10 +341,10 @@ template <typename Scalar = float> class KDTree {
   }
   struct Candidate { std::size_t index; detail::ScaledSquaredDistance squared_distance; };
   struct Worse { bool operator()(const Candidate&a,const Candidate&b) const {return detail::scaled_neighbor_less(a,b);} };
-  // k <= 64 keeps an ascending array (in-order extraction): element-wise
-  // insertion up to k=32, binary search plus a bulk shift above. Larger k keeps
-  // a max heap. All order by (scaled distance, original index).
-  static constexpr std::size_t kSortedCandidateLimit=64,kLinearInsertLimit=32;
+  // k <= 64 keeps an ascending array (in-order extraction) with element-wise
+  // insertion; larger k keeps a max heap. Both order by (scaled distance,
+  // original index).
+  static constexpr std::size_t kSortedCandidateLimit=64;
   // The replacement is better than the previous root. One downward sift
   // restores the max heap without pop_heap followed by a second upward sift.
   static void replace_worst(std::vector<Candidate>& heap,const Candidate& candidate) {
@@ -273,7 +358,7 @@ template <typename Scalar = float> class KDTree {
     heap[parent]=candidate;
   }
   // Candidate-set strategy, fixed per query so the hot loop has no extra branch.
-  enum CandidateSet { kHeapSet, kLinearSet, kBinarySet };
+  enum CandidateSet { kHeapSet, kLinearSet };
   template<int Set> static const Candidate& worst(const std::vector<Candidate>& set) {
     if constexpr(Set==kHeapSet)return set.front(); else return set.back();
   }
@@ -284,13 +369,6 @@ template <typename Scalar = float> class KDTree {
       auto pos=set.size()-1;
       while(pos>0&&detail::scaled_neighbor_less(candidate,set[pos-1])){set[pos]=set[pos-1];--pos;}
       set[pos]=candidate;
-    }else if constexpr(Set==kBinarySet){
-      // Larger arrays: binary search, then one bulk shift of the tail.
-      auto pos=std::upper_bound(set.begin(),set.end(),candidate,
-        [](const Candidate& a,const Candidate& b){return detail::scaled_neighbor_less(a,b);});
-      if(set.size()<k){const auto offset=pos-set.begin();set.push_back(candidate);pos=set.begin()+offset;}
-      std::move_backward(pos,set.end()-1,set.end());
-      *pos=candidate;
     }else if(set.size()<k){
       set.push_back(candidate);std::push_heap(set.begin(),set.end(),Worse{});
     }else replace_worst(set,candidate);
@@ -344,19 +422,16 @@ template <typename Scalar = float> class KDTree {
     return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);
   }
   template<int Set> static void insert_plain(std::vector<Neighbor>& set,std::size_t k,const Neighbor& candidate) {
-    if constexpr(Set==kLinearSet){
-      if(set.size()<k)set.push_back(candidate);
-      auto pos=set.size()-1;
-      while(pos>0&&plain_less(candidate,set[pos-1])){set[pos]=set[pos-1];--pos;}
-      set[pos]=candidate;
-    }else{
-      auto pos=std::upper_bound(set.begin(),set.end(),candidate,plain_less);
-      if(set.size()<k){const auto offset=pos-set.begin();set.push_back(candidate);pos=set.begin()+offset;}
-      std::move_backward(pos,set.end()-1,set.end());
-      *pos=candidate;
-    }
+    static_assert(Set==kLinearSet);
+    if(set.size()<k)set.push_back(candidate);
+    auto pos=set.size()-1;
+    // Strict distance order first; equal distances (rare) then order by index.
+    while(pos>0&&candidate.squared_distance<set[pos-1].squared_distance){set[pos]=set[pos-1];--pos;}
+    while(pos>0&&candidate.squared_distance==set[pos-1].squared_distance&&candidate.index<set[pos-1].index){set[pos]=set[pos-1];--pos;}
+    set[pos]=candidate;
   }
   static bool may_contain_plain(const double* offset,const Eigen::Vector3d& q,const Node& n,double worst) {
+    if(worst==std::numeric_limits<double>::infinity())return true;  // nearest's sentinel: no bound yet
     const double bound=offset[0]*offset[0]+offset[1]*offset[1]+offset[2]*offset[2];
     if(bound>=kMinBound&&bound<=kMaxBound)return bound*kBoundShrink<=worst;
     return detail::scaled_difference_square(q[n.axis],n.split)<=detail::ScaledSquaredDistance{worst,0};
@@ -464,6 +539,43 @@ template <typename Scalar = float> class KDTree {
     if(may_contain(offset,q,n,best.squared_distance))search_nearest(far,q,best,offset);
     offset[n.axis]=previous;
   }
+  // Plain nearest-neighbour path: `best` holds an ordinary distance and every
+  // examined distance must be ordinary, otherwise it returns false and the
+  // caller reruns the exact scaled search. (distance, index) order on ordinary
+  // doubles equals the scaled order, so a completed plain search is exact.
+  bool search_nearest_plain(std::ptrdiff_t id,const Eigen::Vector3d& q,Neighbor& best,double* offset) const {
+    const auto& n=nodes_[id];
+    if(n.axis<0){
+      const double* data=points_.data();
+      double limit=best.squared_distance*kRejectSlack;
+      if(n.axis==kCoincidentLeaf){
+        const double plain=plain_squared_distance(data+3*n.first,q);
+        if(reject(plain,limit))return true;
+        if(!ordinary_point(n.first,q,plain))return false;
+        const Neighbor candidate{order_[n.first],plain};
+        if(plain_less(candidate,best))best=candidate;
+        return true;
+      }
+      for(auto pos=n.first;pos<n.last;++pos){
+        const double* p=data+3*pos;
+        const double dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
+        const double plain=detail::plain_square_sum(dx,dy,dz);
+        if(reject(plain,limit))continue;
+        if(!(plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(dx)&&detail::ordinary_delta(dy)&&detail::ordinary_delta(dz)))return false;
+        const Neighbor candidate{order_[pos],plain};
+        if(plain_less(candidate,best)){best=candidate;limit=plain*kRejectSlack;}
+      }
+      return true;
+    }
+    const bool left_first=q[n.axis]<=n.split;
+    const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
+    if(!search_nearest_plain(near,q,best,offset))return false;
+    const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
+    bool ok=true;
+    if(may_contain_plain(offset,q,n,best.squared_distance))ok=search_nearest_plain(far,q,best,offset);
+    offset[n.axis]=previous;
+    return ok;
+  }
   // True when the stored distance of reordered point `pos` is its plain value.
   bool ordinary_point(std::size_t pos,const Eigen::Vector3d& q,double plain) const {
     const double* p=points_.data()+3*pos;
@@ -549,23 +661,50 @@ public:
                   KDTreeSplitRule split_rule=KDTreeSplitRule::median):leaf_size_(leaf_size),split_rule_(split_rule) {
     if(!leaf_size_)throw std::invalid_argument("KDTree leaf size must be positive");
     const auto n=static_cast<std::size_t>(cloud.points.cols());
-    std::vector<BuildRecord> records(n);
-    for(std::size_t i=0;i<n;++i){
-      for(int d=0;d<3;++d)records[i].p[d]=static_cast<double>(cloud.points(d,static_cast<Eigen::Index>(i)));
-      records[i].index=i;
-      if(!std::isfinite(records[i].p[0])||!std::isfinite(records[i].p[1])||!std::isfinite(records[i].p[2]))
-        throw std::invalid_argument("KDTree coordinates must be finite");
+    if(threads==0)threads=std::max(1u,std::thread::hardware_concurrency());
+    // Default-initialised storage, so the first touch (page faults) of the
+    // records happens inside the possibly parallel fill below.
+    std::unique_ptr<BuildRecord[]> storage(new BuildRecord[n?n:1]);
+    BuildRecord* const records=storage.get();
+    // Fixed-size chunks fill the records and reduce the root box; min/max do
+    // not depend on the reduction order, so the box is identical for any count.
+    const std::size_t chunks=n<kParallelBuildMin?1:std::min<std::size_t>(threads,64);
+    const std::size_t workers=std::min(threads,chunks);
+    std::vector<std::array<double,6>> boxes(chunks);
+    parallel_for(chunks,[&](std::size_t chunk){
+      const auto begin=n*chunk/chunks,end=n*(chunk+1)/chunks;
+      for(auto i=begin;i<end;++i){
+        for(int d=0;d<3;++d)records[i].p[d]=static_cast<double>(cloud.points(d,static_cast<Eigen::Index>(i)));
+        records[i].index=i;
+        if(!std::isfinite(records[i].p[0])||!std::isfinite(records[i].p[1])||!std::isfinite(records[i].p[2]))
+          throw std::invalid_argument("KDTree coordinates must be finite");
+      }
+      if(begin<end)record_box(records,begin,end,boxes[chunk].data(),boxes[chunk].data()+3);
+    },workers);
+    double box[6];
+    if(n){
+      bool first=true;
+      for(std::size_t chunk=0;chunk<chunks;++chunk){
+        if(n*chunk/chunks==n*(chunk+1)/chunks)continue;
+        for(int d=0;d<3;++d){
+          box[d]=first?boxes[chunk][d]:std::min(box[d],boxes[chunk][d]);
+          box[3+d]=first?boxes[chunk][3+d]:std::max(box[3+d],boxes[chunk][3+d]);
+        }
+        first=false;
+      }
     }
     nodes_.reserve(node_count(n));
-    if(threads==0)threads=std::max(1u,std::thread::hardware_concurrency());
     unsigned spawn_depth=0;while(spawn_depth<16&&(std::size_t{1}<<spawn_depth)<threads)++spawn_depth;
-    root_=build(records,0,n,nullptr,nodes_,true,spawn_depth);
+    root_=build(records,0,n,box,nodes_,true,spawn_depth);
     // Keep original indices separately, but make each leaf's XYZ contiguous.
     points_.resize(3,static_cast<Eigen::Index>(n));order_.resize(n);
-    for(std::size_t pos=0;pos<n;++pos){
-      for(int d=0;d<3;++d)points_(d,static_cast<Eigen::Index>(pos))=records[pos].p[d];
-      order_[pos]=records[pos].index;
-    }
+    parallel_for(chunks,[&](std::size_t chunk){
+      const auto begin=n*chunk/chunks,end=n*(chunk+1)/chunks;
+      for(auto pos=begin;pos<end;++pos){
+        for(int d=0;d<3;++d)points_(d,static_cast<Eigen::Index>(pos))=records[pos].p[d];
+        order_[pos]=records[pos].index;
+      }
+    },workers);
   }
   std::size_t size() const noexcept {return order_.size();}
   bool empty() const noexcept {return order_.empty();}
@@ -577,12 +716,10 @@ public:
     if(k==0) return out;
     workspace.reserve(k);double offset[3];initial_offsets(v,offset);
     if(k<=kSortedCandidateLimit){
-      const bool plain=k<=kLinearInsertLimit?search_knn_plain<kLinearSet>(root_,v,k,out,offset)
-                                           :search_knn_plain<kBinarySet>(root_,v,k,out,offset);
+      const bool plain=search_knn_plain<kLinearSet>(root_,v,k,out,offset);
       if(plain)return out;
       out.clear();initial_offsets(v,offset);
-      if(k<=kLinearInsertLimit)search_knn<kLinearSet>(root_,v,k,heap,offset);
-      else search_knn<kBinarySet>(root_,v,k,heap,offset);
+      search_knn<kLinearSet>(root_,v,k,heap,offset);
       out.resize(heap.size());
       for(std::size_t i=0;i<heap.size();++i)out[i]={heap[i].index,static_cast<double>(heap[i].squared_distance)};
       return out;
@@ -602,6 +739,12 @@ public:
   }
   template<typename Derived> std::optional<Neighbor> nearest(const Eigen::MatrixBase<Derived>&q) const {
     const auto v=query(q);if(empty())return std::nullopt;
+    {
+      // +inf sentinel: the first examined point replaces it, and an overflowed
+      // distance (not ordinary) sends the query to the scaled search.
+      Neighbor plain{0,std::numeric_limits<double>::infinity()};double offset[3];initial_offsets(v,offset);
+      if(search_nearest_plain(root_,v,plain,offset))return plain;
+    }
     Candidate best{order_[0],stored_distance(0,v,plain_squared_distance(points_.data(),v))};double offset[3];initial_offsets(v,offset);
     search_nearest(root_,v,best,offset);
     return Neighbor{best.index,static_cast<double>(best.squared_distance)};

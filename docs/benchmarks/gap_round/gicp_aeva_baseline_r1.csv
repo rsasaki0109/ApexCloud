@@ -1,0 +1,8 @@
+# k=20; epsilon=1e-3; max_iterations=64; tolerances=1e-7; end-to-end (trees, covariances, solve); warmups=1; repeats=5
+case,source_points,target_points,library,threads,median_ms,min_ms,max_ms,iterations,converged,rotation_error_rad,translation_error_m,accuracy_verified
+walls_cylinder,57600,57600,apexcloud_gicp,1,398.239873,371.569076,485.92346,6,true,1.25539515005e-05,0.000226335393294,true
+walls_cylinder,57600,57600,small_gicp_gicp,1,499.047263,480.828657,550.341174,13,true,2.50952505984e-05,0.000226297977646,true
+walls_cylinder,57600,57600,apexcloud_gicp,4,152.776623,143.960655,157.105481,6,true,1.25539515005e-05,0.000226335393294,true
+boreas_resampled,78771,79067,apexcloud_gicp,1,2516.555414,2485.28777,2838.841586,64,false,3.94342015471e-05,0.0125548147202,true
+boreas_resampled,78771,79067,small_gicp_gicp,1,2409.128139,2374.440365,2660.471616,64,false,3.99851624752e-05,0.00974108971709,true
+boreas_resampled,78771,79067,apexcloud_gicp,4,1115.723643,1062.119051,1224.80812,64,false,3.94342015471e-05,0.0125548147202,true
