@@ -25,7 +25,7 @@ mutations. Its default leaves hold at most 16 points; callers can choose any pos
 leaf size. Coordinates are reordered into contiguous leaf ranges, while a separate
 permutation preserves original point indices. Internal split nodes store no candidate
 point; both child ranges collectively contain every input point exactly once.
-Construction partitions temporary 32-byte {x, y, z, index} records (one per point) alongside the final coordinates and indices. Subtrees whose points all have identical coordinates become one leaf sorted by original index. Distances are squared Euclidean doubles, defined as the fixed x/y/z summation evaluated with an unbounded exponent (exact power-of-two scaling outside ordinary double range);
+Construction partitions temporary 32-byte {x, y, z, index} records (one per point) alongside the final coordinates and indices. Ranges of at least 32,768 points select the median with two sampled pivots and fixed-size block partitions before a final `nth_element`; the block layout depends only on the range, so the tree is identical for any thread count. Subtrees whose points all have identical coordinates become one leaf sorted by original index. Distances are squared Euclidean doubles, defined as the fixed x/y/z summation evaluated with an unbounded exponent (exact power-of-two scaling outside ordinary double range);
 neighbor results sort by distance then original index. Rebuild after source changes.
 
 I/O is intentionally strict: no PCD binary_compressed codec, mesh reconstruction,

@@ -2,7 +2,24 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: additional scans and GICP
+## Current: threaded construction, GICP and Aeva follow-up
+
+Ratios to the competitor measured in the same process:
+- **Construction:** parallel setup and a block-partition median selection make
+  four-thread construction of a million points 84.6 ms versus 88.3 ms for
+  nanoflann (previously 116.2 ms, 1.23× slower).
+- **GICP:** single-thread GICP versus small_gicp went from 1.05–1.12 to
+  0.87–0.92 on Aeva (now faster). On the Velodyne scans it went from 1.06–1.13
+  to 1.00–1.13 (narrowed, not consistently closed).
+- **Aeva search against nanoflann:** nearest went from 1.21 to 0.95; k64 with
+  the midpoint rule from 1.05 to 0.96. k10 remains 1.16–1.29× slower and is
+  still open.
+- **k64 elsewhere:** linear insertion up to k=64 makes k64 0.52–0.72 of
+  nanoflann's time on the Velodyne and synthetic inputs.
+
+[Report](kdtree_gap_followup.md).
+
+## Earlier: additional scans and GICP
 
 Repeating the comparisons on a snowy Velodyne scan and an Aeva FMCW scan
 (nearly half of its points are returns beyond 1 km) gave mixed results:
@@ -21,7 +38,7 @@ it is 2.2–3.0× faster than its own single-thread time. An opt-in midpoint KD
 split rule speeds up the Aeva scan by 1.10–1.34×. [GICP report](gicp.md),
 [split rules](kdtree_split_rules.md).
 
-## Current: threaded KD construction and batch queries
+## Earlier: threaded KD construction and batch queries
 
 `KDTree(cloud, leaf, threads)` and threaded `batch_knn`/`batch_radius` give
 identical results for any thread count. At four threads on the 4-vCPU VM, batch
@@ -29,7 +46,7 @@ queries scale 2.35–3.49× and construction about 1.9–2.0×. nanoflann's
 concurrent build scales better on a million points (97 ms versus 109 ms at four
 threads). [Report](kdtree_threads.md).
 
-## Current: voxel centroids at parity with PCL
+## Earlier: voxel centroids at parity with PCL
 
 Radix-sorted compact keys, an exact fast voxel key and hoisted attribute channels
 make `voxel_downsample` 2.0–2.7× faster than `115e81b` on uniform and real data,
