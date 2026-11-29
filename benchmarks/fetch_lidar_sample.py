@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Fetch a hash-pinned CC-BY-4.0 Boreas scan and write lossless binary PLY.
+"""Fetch hash-pinned CC-BY-4.0 Boreas scans and write lossless binary PLY.
 
 Uses Python's standard library. No dataset is bundled with ApexCloud.
+`--scan first` (default) is the original 2020-11-26 Velodyne fixture; `winter`
+is a snowy 2021-01-26 Velodyne scan; `aeva` is a 2024-12-03 Aeva FMCW scan
+from the Boreas Road Trip sequences, a different sensor.
 """
 import argparse
 import hashlib
@@ -11,44 +14,69 @@ from pathlib import Path
 import struct
 import urllib.request
 
-URL = 'https://boreas.s3.us-west-2.amazonaws.com/boreas-2020-11-26-13-58/lidar/1606417097502930.bin'
-SHA256 = '9158150711120daaa375a8d57363605eea46f906d7ae8d02e3a271e0d7ff5b05'
-SIZE = 5120304
 REFERENCE_REVISION = '8e100ff82ecd4992511da61b016398dbd230f205'
+BUCKET = 'https://boreas.s3.us-west-2.amazonaws.com/'
+SCANS = {
+    'first': {
+        'key': 'boreas-2020-11-26-13-58/lidar/1606417097502930.bin',
+        'sha256': '9158150711120daaa375a8d57363605eea46f906d7ae8d02e3a271e0d7ff5b05',
+        'size': 5120304,
+        'fields': ['x', 'y', 'z', 'intensity', 'ring', 'relative_time'],
+        'output': 'boreas_first_scan.ply', 'metadata': 'source.json',
+        'sensor': 'Velodyne Alpha Prime (128 beams), autumn sequence',
+    },
+    'winter': {
+        'key': 'boreas-2021-01-26-10-59/lidar/1611676773087158.bin',
+        'sha256': '53f2b0095995f3562ac7786518db5a0719c730c1dfd0fe12585414a161f3e3ec',
+        'size': 4032648,
+        'fields': ['x', 'y', 'z', 'intensity', 'ring', 'relative_time'],
+        'output': 'boreas_winter_scan.ply', 'metadata': 'source_winter.json',
+        'sensor': 'Velodyne Alpha Prime (128 beams), snowy winter sequence',
+    },
+    'aeva': {
+        'key': 'boreas-2024-12-03-10-24/aeva/1733239500199995.bin',
+        'sha256': '015d248f62a9810f6166f60f8f0a77deac5ee562689d405d89f20c2a90642407',
+        'size': 3218880,
+        'fields': ['x', 'y', 'z', 'intensity', 'doppler', 'laser_number', 'relative_time'],
+        'output': 'boreas_aeva_scan.ply', 'metadata': 'source_aeva.json',
+        'sensor': 'Aeva FMCW LiDAR (Boreas Road Trip sequences)',
+    },
+}
 
 
-def convert(raw: bytes, destination: Path) -> dict:
-    """Six little-endian float32 fields: XYZ, intensity, ring, relative time.
+def convert(raw: bytes, destination: Path, spec: dict) -> dict:
+    """Little-endian float32 records with the scan's fields.
 
     Preserve every point and field bit-for-bit. Reject nonfinite values explicitly.
-    Ring/time are retained as float source fields, without pretending they are
-    exact integral IDs or absolute timestamps.
+    Integer-like fields (ring, laser number) and relative times are retained as
+    float source fields, without pretending they are exact integral IDs or
+    absolute timestamps.
     """
-    if len(raw) != SIZE or hashlib.sha256(raw).hexdigest() != SHA256:
+    if len(raw) != spec['size'] or hashlib.sha256(raw).hexdigest() != spec['sha256']:
         raise ValueError('Boreas source size/SHA256 mismatch; refusing conversion')
-    if len(raw) % 24:
-        raise ValueError('Boreas scan has an incomplete six-float record')
+    width = 4 * len(spec['fields'])
+    if len(raw) % width:
+        raise ValueError('Boreas scan has an incomplete record')
     low, high = [math.inf] * 3, [-math.inf] * 3
-    for index, values in enumerate(struct.iter_unpack('<6f', raw)):
+    for index, values in enumerate(struct.iter_unpack(f'<{len(spec["fields"])}f', raw)):
         if not all(math.isfinite(v) for v in values):
             raise ValueError(f'nonfinite source field at point {index}; no points dropped')
         for axis in range(3):
             low[axis] = min(low[axis], values[axis])
             high[axis] = max(high[axis], values[axis])
-    count = len(raw) // 24
+    count = len(raw) // width
     header = ('ply\nformat binary_little_endian 1.0\n'
-              'comment Boreas CC-BY-4.0; see source.json\n'
-              f'element vertex {count}\n'
-              'property float x\nproperty float y\nproperty float z\n'
-              'property float intensity\nproperty float ring\n'
-              'property float relative_time\nend_header\n').encode('ascii')
+              f'comment Boreas CC-BY-4.0; see {spec["metadata"]}\n'
+              f'element vertex {count}\n' +
+              ''.join(f'property float {name}\n' for name in spec['fields']) +
+              'end_header\n').encode('ascii')
     temporary = destination.with_suffix('.ply.tmp')
     temporary.write_bytes(header + raw)
     temporary.replace(destination)
     return {'points': count, 'bounds_min_m': low, 'bounds_max_m': high,
             'ply_sha256': hashlib.sha256(header + raw).hexdigest(),
-            'source_fields': ['x', 'y', 'z', 'intensity', 'ring', 'relative_time'],
-            'source_record': 'six little-endian IEEE-754 float32 values (24 bytes)',
+            'source_fields': spec['fields'], 'sensor': spec['sensor'],
+            'source_record': f'{len(spec["fields"])} little-endian IEEE-754 float32 values ({width} bytes)',
             'conversion': 'PLY header prepended; payload bit-for-bit unchanged; all fields finite'}
 
 
@@ -56,29 +84,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, required=True,
                         help='External dataset cache, e.g. ../../work/datasets/boreas')
+    parser.add_argument('--scan', choices=sorted(SCANS), default='first')
     args = parser.parse_args()
+    spec = SCANS[args.scan]
+    url = BUCKET + spec['key']
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    source = args.output_dir / '1606417097502930.bin'
+    source = args.output_dir / spec['key'].rsplit('/', 1)[1]
     if source.exists():
         raw = source.read_bytes()
     else:
-        request = urllib.request.Request(URL, headers={'User-Agent': 'ApexCloud-lidar-fixture/1'})
+        request = urllib.request.Request(url, headers={'User-Agent': 'ApexCloud-lidar-fixture/1'})
         with urllib.request.urlopen(request, timeout=60) as response:
-            raw = response.read(SIZE + 1)
-        if len(raw) != SIZE or hashlib.sha256(raw).hexdigest() != SHA256:
+            raw = response.read(spec['size'] + 1)
+        if len(raw) != spec['size'] or hashlib.sha256(raw).hexdigest() != spec['sha256']:
             raise ValueError('download size/SHA256 mismatch; not saving')
         temporary = source.with_suffix('.bin.tmp')
         temporary.write_bytes(raw)
         temporary.replace(source)
-    metadata = convert(raw, args.output_dir / 'boreas_first_scan.ply')
-    metadata.update({'url': URL, 'sha256': SHA256, 'source_size_bytes': SIZE,
+    metadata = convert(raw, args.output_dir / spec['output'], spec)
+    metadata.update({'url': url, 'sha256': spec['sha256'], 'source_size_bytes': spec['size'],
                      'data_license': 'CC-BY-4.0',
                      'attribution': 'Boreas: A Multi-Season Autonomous Driving Dataset, Keenan Burnett et al., ASRL, University of Toronto',
                      'license_url': f'https://github.com/utiasASRL/pyboreas/blob/{REFERENCE_REVISION}/DATA_LICENSE.md',
                      'format_reference_url': f'https://github.com/utiasASRL/pyboreas/blob/{REFERENCE_REVISION}/DATA_REFERENCE.md',
                      's3_version_id': None,
                      'immutability': 'S3 URL has no version ID; SHA256 pins exact bytes and changed data is rejected'})
-    (args.output_dir / 'source.json').write_text(json.dumps(metadata, indent=2) + '\n')
+    (args.output_dir / spec['metadata']).write_text(json.dumps(metadata, indent=2) + '\n')
     print(json.dumps(metadata, indent=2))
 
 

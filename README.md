@@ -36,7 +36,7 @@ See [research](docs/research.md), [architecture](docs/architecture.md) and
 | Spatial | Exact KD-tree and real octree nearest/kNN/radius, KD batch queries and reusable kNN workspace, incremental spatial hash grid with stable IDs, voxel hash map, two-level sparse 8³-block voxel grid | Incremental KD/octree mutation, lock-free concurrent updates |
 | Geometry/features | PCA, neighborhood normal/covariance-based curvature, point-to-line/plane distances, voxel occupancy change detection | FPFH, PFH, SHOT, ISS, convex hull |
 | Segmentation | Seeded plane RANSAC with TLS refinement, Euclidean clustering, DBSCAN | Generic model RANSAC, line/sphere/cylinder models, region growing, ground extraction |
-| Registration | Rigid point-to-point ICP, distance correspondence rejection, final RMSE/fitness | Point-to-plane ICP, GICP, VGICP, NDT, robust kernels, global registration |
+| Registration | Rigid point-to-point ICP, plane-to-plane GICP (threaded, deterministic), distance correspondence rejection, final RMSE/fitness | Point-to-plane ICP, VGICP, NDT, robust kernels, global registration |
 | Advanced | Lossless XOR/varint compression with CRC32, incremental point/hash updates, voxel change detection | Probabilistic occupancy mapping, ray casting, surface reconstruction |
 | Parallel | Explicit std::jthread static chunks; parallel normal estimation and query benchmark | Persistent pool, runtime SIMD dispatch, OpenMP backend |
 | Ecosystem | Installable CMake package, standalone examples, CI workflows, benchmark/report tools | Python/NumPy bindings, ROS2 adapters, CUDA backend, PCL conversion utilities |
@@ -154,7 +154,12 @@ Published local data, environment and limitations:
 - [KD search root bounding-box bound](docs/kdtree_root_bounds.md)
 - [KD construction, coincident points, k64 and radius reuse](docs/kdtree_build_optimization.md)
 - [KD radius output and tie-aware splits](docs/kdtree_ties_optimization.md)
+- [Threaded KD construction and batch queries](docs/kdtree_threads.md)
+- [Evaluation on additional LiDAR scans](docs/multidataset_evaluation.md)
+- [Generalized-ICP and small_gicp comparison](docs/gicp.md)
+- [KD split rules and the Aeva gap](docs/kdtree_split_rules.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
+- [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
 
 There is no blanket claim of outperforming PCL or achieving a 2–10× speedup.

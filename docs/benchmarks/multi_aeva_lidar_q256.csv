@@ -1,0 +1,14 @@
+algorithm,library,dataset,input_n,work_n,threads,warmups,repeats,median_ns,min_ns,max_ns,checksum,equivalence_verified,validation
+snapshot_build_plus_probe,apexcloud,boreas_first_scan,114960,114960,1,1,7,20856120,19811873,22040790,114960.00241902604,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud,boreas_first_scan,114960,256,1,1,7,546167,477160,610011,51701272628174.523,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud_workspace,boreas_first_scan,114960,256,1,1,7,509529,459818,534723,51701272628174.523,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,small_gicp,boreas_first_scan,114960,114960,1,1,7,28063344,27923146,28849015,114960.00241902604,true,all_queries_exhaustive_knn10
+knn10_queries,small_gicp,boreas_first_scan,114960,256,1,1,7,650613,598718,825448,51701272628174.523,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,pcl,boreas_first_scan,114960,114960,1,1,7,28201114,28027838,28553962,114960.0024190261,true,all_queries_exhaustive_knn10
+knn10_queries,pcl,boreas_first_scan,114960,256,1,1,7,397451,372036,438946,51701272504668.938,true,all_queries_exhaustive_knn10
+voxel_centroid_leaf0.5,apexcloud,boreas_first_scan,114960,114960,1,1,7,15490779,15231204,16092988,908383348651.47852,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,small_gicp,boreas_first_scan,114960,114960,1,0,0,,,,,false,failed_oracle:occupied voxel count mismatch
+voxel_centroid_leaf0.5,pcl,boreas_first_scan,114960,114960,1,0,0,,,,,false,failed_oracle:missing or repeated voxel
+voxel_centroid_leaf2,apexcloud,boreas_first_scan,114960,114960,1,1,7,15635019,14909918,24199065,891861292450.27795,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,small_gicp,boreas_first_scan,114960,114960,1,0,0,,,,,false,failed_oracle:occupied voxel count mismatch
+voxel_centroid_leaf2,pcl,boreas_first_scan,114960,114960,1,0,0,,,,,false,failed_oracle:missing or repeated voxel
