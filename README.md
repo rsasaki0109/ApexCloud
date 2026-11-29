@@ -157,6 +157,7 @@ Published local data, environment and limitations:
 - [Threaded KD construction and batch queries](docs/kdtree_threads.md)
 - [Evaluation on additional LiDAR scans](docs/multidataset_evaluation.md)
 - [Generalized-ICP and small_gicp comparison](docs/gicp.md)
+- [KD split rules and the Aeva gap](docs/kdtree_split_rules.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)

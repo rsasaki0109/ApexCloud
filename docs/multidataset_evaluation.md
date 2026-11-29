@@ -128,7 +128,9 @@ Voxel harness against `115e81b`:
     - Choosing the near child by its actual extent gave no Aeva gain and slowed
       most other datasets by 2–14%.
     - Reusing leaf deltas gave no gain beyond noise.
-  - The cause of the Aeva kNN gap remains open.
+  - The cause of the Aeva kNN gap remains open. A follow-up
+    [split-rule investigation](kdtree_split_rules.md) traced part of it to far
+    returns and coordinate quantization and adds an opt-in midpoint rule.
 
 Evidence: `multi_winter_*` and `multi_aeva_*` files and
 [environment](benchmarks/multidataset_environment.json). Reproduce with
