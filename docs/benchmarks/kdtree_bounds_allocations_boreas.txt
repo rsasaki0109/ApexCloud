@@ -1,0 +1,15 @@
+compiler=13.3.0 Eigen=3.4.0 n=1 queries=1000 repeats=3 k=17 warmups=1 seed=42 threads=1
+shape,method,repeat,ms,cpp_allocations,checksum
+input=/home/user/work/datasets/boreas/boreas_first_scan.ply points=213346 query=sampled_point_plus_uniform_0.1_per_axis
+input-ply,baseline_nearest,0,1.999742,2000,12832800.18
+input-ply,nearest,0,0.631068,0,12832800.18
+input-ply,baseline_knn,0,8.081419,7000,221866765.4
+input-ply,knn_into,0,2.194153,0,221866765.4
+input-ply,knn_into,1,2.019467,0,221866765.4
+input-ply,baseline_knn,1,7.590916,7000,221866765.4
+input-ply,nearest,1,0.625225,0,12832800.18
+input-ply,baseline_nearest,1,1.764964,2000,12832800.18
+input-ply,baseline_nearest,2,1.677254,2000,12832800.18
+input-ply,nearest,2,0.601692,0,12832800.18
+input-ply,baseline_knn,2,7.344648,7000,221866765.4
+input-ply,knn_into,2,2.13957,0,221866765.4

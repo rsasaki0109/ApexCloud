@@ -86,6 +86,8 @@ auto neighbors = tree.knn(Eigen::Vector3f(0, 0, 0), 10);
 apexcloud::KDTree<float>::QueryWorkspace workspace;
 workspace.reserve(10);
 const auto& reused = tree.knn_into(Eigen::Vector3f(0, 0, 0), 10, workspace);
+// Reusing the workspace overwrites the result `reused` refers to.
+const auto& nearby = tree.radius_into(Eigen::Vector3f(0, 0, 0), 0.5f, workspace);
 apexcloud::write_ply("filtered.ply", filtered, apexcloud::IoEncoding::binary);
 ```
 
@@ -148,6 +150,10 @@ Published local data, environment and limitations:
 - [Cloudini lossless and quantized compression](docs/cloudini_comparison.md)
 - [Measured KD-tree split optimization](docs/kdtree_optimization.md)
 - [KD-tree cell bounds, leaf rejection and candidate sets](docs/kdtree_prune_optimization.md)
+- [nanoflann exact-search comparison](docs/nanoflann_comparison.md)
+- [KD search root bounding-box bound](docs/kdtree_root_bounds.md)
+- [KD construction, coincident points, k64 and radius reuse](docs/kdtree_build_optimization.md)
+- [KD radius output and tie-aware splits](docs/kdtree_ties_optimization.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
 
