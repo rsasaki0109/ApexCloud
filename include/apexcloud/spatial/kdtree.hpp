@@ -112,6 +112,11 @@ ScaledSquaredDistance wide_squared_distance(const Eigen::MatrixBase<A>& a, const
 }
 }
 
+// Median (default) balances point counts per split. Sliding midpoint halves the
+// occupied span instead; it builds faster and measured faster queries on
+// heavily quantized or far-return scans, but slower ones on dense Velodyne
+// scans. Query results are identical for either rule.
+enum class KDTreeSplitRule { median, midpoint };
 // Owns its coordinates: subsequent source mutation and destruction are safe.
 // Exact Euclidean queries; ties are ordered by original point index.
 template <typename Scalar = float> class KDTree {
@@ -126,6 +131,7 @@ template <typename Scalar = float> class KDTree {
   std::vector<Node> nodes_;
   std::ptrdiff_t root_=-1;
   std::size_t leaf_size_;
+  KDTreeSplitRule split_rule_=KDTreeSplitRule::median;
   // Bounding box of all points. Initial per-axis offsets from the query to it
   // bound every point's delta, so cells inherit them until a split replaces
   // that axis (a split inside the box is never closer to q than the box).
@@ -179,32 +185,46 @@ template <typename Scalar = float> class KDTree {
       const auto width=detail::scaled_difference_square(upper[d],lower[d]);
       if(widest<width){axis=d;widest=width;}
     }
-    // Median by axis value. Without ties this is the plain median split.
-    const auto mid=first+(last-first)/2;
-    std::nth_element(records.begin()+first,records.begin()+mid,records.begin()+last,
-      [axis](const BuildRecord& a,const BuildRecord& b){return a.p[axis]<b.p[axis];});
-    const double split=records[mid].p[axis];
-    auto boundary=mid;
-    // The left child's box doubles as the tie check: copies of the median value
-    // are split across children only if the left half reaches it. Otherwise all
-    // of them are already on the right and the box is passed down unchanged.
-    double left_box[6];bool left_ties=false;
-    const bool left_internal=mid-first>leaf_size_;
-    if(left_internal){record_box(records,first,mid,left_box,left_box+3);left_ties=left_box[3+axis]==split;}
-    else{double high=records[first].p[axis];for(auto pos=first+1;pos<mid;++pos)high=std::max(high,records[pos].p[axis]);left_ties=high==split;}
-    if(left_ties){
-      // One partition of the left half finds where the equal run starts. Move
-      // the boundary there (all copies of the median value go right) when the
-      // left side keeps at least a quarter of the points; otherwise keep the
-      // median. Either split is valid, since search never relies on tie layout.
-      const auto lo=static_cast<std::size_t>(std::partition(records.begin()+first,records.begin()+mid,
-        [axis,split](const BuildRecord& r){return r.p[axis]<split;})-records.begin());
-      if(lo>first&&lo-first>=(last-first)/4)boundary=lo;
+    std::size_t boundary=first;double split=0;double left_box[6];const double* left_hint=nullptr;
+    if(split_rule_==KDTreeSplitRule::midpoint){
+      // Sliding midpoint: split the occupied span in half; values below go left.
+      // An overflowing span or a nearly empty side falls back to the median below.
+      const double middle=lower[axis]+(upper[axis]-lower[axis])*0.5;
+      if(std::isfinite(middle)){
+        boundary=static_cast<std::size_t>(std::partition(records.begin()+first,records.begin()+last,
+          [axis,middle](const BuildRecord& r){return r.p[axis]<middle;})-records.begin());
+        split=middle;
+        // Bound the depth (~64 ln n) on pathological spacings: a side with less
+        // than 1/64 of the points takes the median split instead.
+        if(std::min(boundary-first,last-boundary)<(last-first)/64)boundary=first;
+      }
+    }
+    if(boundary==first||boundary==last){
+      // Median by axis value. Without ties this is the plain median split.
+      const auto mid=first+(last-first)/2;
+      std::nth_element(records.begin()+first,records.begin()+mid,records.begin()+last,
+        [axis](const BuildRecord& a,const BuildRecord& b){return a.p[axis]<b.p[axis];});
+      split=records[mid].p[axis];boundary=mid;
+      // The left child's box doubles as the tie check: copies of the median value
+      // are split across children only if the left half reaches it. Otherwise all
+      // of them are already on the right and the box is passed down unchanged.
+      bool left_ties=false;
+      const bool left_internal=mid-first>leaf_size_;
+      if(left_internal){record_box(records,first,mid,left_box,left_box+3);left_ties=left_box[3+axis]==split;}
+      else{double high=records[first].p[axis];for(auto pos=first+1;pos<mid;++pos)high=std::max(high,records[pos].p[axis]);left_ties=high==split;}
+      if(left_ties){
+        // One partition of the left half finds where the equal run starts. Move
+        // the boundary there (all copies of the median value go right) when the
+        // left side keeps at least a quarter of the points; otherwise keep the
+        // median. Either split is valid, since search never relies on tie layout.
+        const auto lo=static_cast<std::size_t>(std::partition(records.begin()+first,records.begin()+mid,
+          [axis,split](const BuildRecord& r){return r.p[axis]<split;})-records.begin());
+        if(lo>first&&lo-first>=(last-first)/4)boundary=lo;
+      }
+      left_hint=left_internal&&boundary==mid?left_box:nullptr;
     }
     // Left values are <= split and right values are >= split for every choice.
     nodes[id].axis=axis;nodes[id].split=split;
-    // A moved boundary changes the left membership; then the child recomputes.
-    const double* left_hint=left_internal&&boundary==mid?left_box:nullptr;
     if(spawn_depth>0&&last-first>=kParallelBuildMin){
       std::vector<Node> left_nodes,right_nodes;std::exception_ptr left_error;
       {
@@ -460,7 +480,8 @@ public:
   // final coordinates and indices.
   // `threads` (0 = hardware concurrency) builds large subtrees concurrently;
   // the resulting tree and every query result are identical to threads = 1.
-  explicit KDTree(const PointCloud<Scalar>& cloud,std::size_t leaf_size=16,std::size_t threads=1):leaf_size_(leaf_size) {
+  explicit KDTree(const PointCloud<Scalar>& cloud,std::size_t leaf_size=16,std::size_t threads=1,
+                  KDTreeSplitRule split_rule=KDTreeSplitRule::median):leaf_size_(leaf_size),split_rule_(split_rule) {
     if(!leaf_size_)throw std::invalid_argument("KDTree leaf size must be positive");
     const auto n=static_cast<std::size_t>(cloud.points.cols());
     std::vector<BuildRecord> records(n);
@@ -582,4 +603,5 @@ private:
 template<typename S> KDTree(const PointCloud<S>&)->KDTree<S>;
 template<typename S> KDTree(const PointCloud<S>&,std::size_t)->KDTree<S>;
 template<typename S> KDTree(const PointCloud<S>&,std::size_t,std::size_t)->KDTree<S>;
+template<typename S> KDTree(const PointCloud<S>&,std::size_t,std::size_t,KDTreeSplitRule)->KDTree<S>;
 } // namespace apexcloud
