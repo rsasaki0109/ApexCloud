@@ -138,7 +138,14 @@ template <typename Scalar = float> class KDTree {
   // Construction partitions contiguous records instead of indices into the
   // coordinate matrix, avoiding an indirection per comparison and box update.
   struct BuildRecord { double p[3]; std::size_t index; };
-  std::ptrdiff_t build(std::vector<BuildRecord>& records,std::size_t first,std::size_t last) {
+  static void record_box(const std::vector<BuildRecord>& records,std::size_t first,std::size_t last,double* lower,double* upper) {
+    for(int d=0;d<3;++d)lower[d]=upper[d]=records[first].p[d];
+    for(auto pos=first+1;pos<last;++pos)for(int d=0;d<3;++d){
+      const double v=records[pos].p[d];lower[d]=std::min(lower[d],v);upper[d]=std::max(upper[d],v);
+    }
+  }
+  // `box`, when given, is the precomputed {lower[3], upper[3]} of the range.
+  std::ptrdiff_t build(std::vector<BuildRecord>& records,std::size_t first,std::size_t last,const double* box=nullptr) {
     if(first==last)return -1;
     const auto id=static_cast<std::ptrdiff_t>(nodes_.size());
     nodes_.push_back({first,last});
@@ -147,10 +154,8 @@ template <typename Scalar = float> class KDTree {
     // also the search's initial bound, so a root leaf computes it as well.
     if(leaf&&id!=0)return id;
     double lower[3],upper[3];
-    for(int d=0;d<3;++d)lower[d]=upper[d]=records[first].p[d];
-    for(auto pos=first+1;pos<last;++pos)for(int d=0;d<3;++d){
-      const double v=records[pos].p[d];lower[d]=std::min(lower[d],v);upper[d]=std::max(upper[d],v);
-    }
+    if(box){for(int d=0;d<3;++d){lower[d]=box[d];upper[d]=box[3+d];}}
+    else record_box(records,first,last,lower,upper);
     if(id==0){lower_=Eigen::Vector3d(lower[0],lower[1],lower[2]);upper_=Eigen::Vector3d(upper[0],upper[1],upper[2]);}
     if(leaf)return id;
     // Identical coordinates (== on every axis, so +0/-0 give equal distances):
@@ -171,11 +176,17 @@ template <typename Scalar = float> class KDTree {
       [axis](const BuildRecord& a,const BuildRecord& b){return a.p[axis]<b.p[axis];});
     const double split=records[mid].p[axis];
     auto boundary=mid;
-    // Read-only tie check; equal values may sit on both sides of mid.
-    std::size_t equal_left=0,equal_right=0;
-    for(auto pos=first;pos<mid;++pos)equal_left+=records[pos].p[axis]==split;
-    for(auto pos=mid+1;pos<last;++pos)equal_right+=records[pos].p[axis]==split;
-    if(equal_left+equal_right){
+    // The left child's box doubles as the tie check: copies of the median value
+    // are split across children only if the left half reaches it. Otherwise all
+    // of them are already on the right and the box is passed down unchanged.
+    double left_box[6];bool left_ties=false;
+    const bool left_internal=mid-first>leaf_size_;
+    if(left_internal){record_box(records,first,mid,left_box,left_box+3);left_ties=left_box[3+axis]==split;}
+    else{double high=records[first].p[axis];for(auto pos=first+1;pos<mid;++pos)high=std::max(high,records[pos].p[axis]);left_ties=high==split;}
+    if(left_ties){
+      std::size_t equal_left=0,equal_right=0;
+      for(auto pos=first;pos<mid;++pos)equal_left+=records[pos].p[axis]==split;
+      for(auto pos=mid+1;pos<last;++pos)equal_right+=records[pos].p[axis]==split;
       // Gather the equal run [lo, hi) around mid.
       std::partition(records.begin()+first,records.begin()+mid,[axis,split](const BuildRecord& r){return r.p[axis]<split;});
       std::partition(records.begin()+mid,records.begin()+last,[axis,split](const BuildRecord& r){return r.p[axis]==split;});
@@ -193,7 +204,8 @@ template <typename Scalar = float> class KDTree {
     }
     // Left values are <= split and right values are >= split for every choice.
     nodes_[id].axis=axis;nodes_[id].split=split;
-    build(records,first,boundary);
+    // Tie handling may change the left membership; then the child recomputes.
+    build(records,first,boundary,left_internal&&!left_ties?left_box:nullptr);
     const auto right=build(records,boundary,last);nodes_[id].right=right;
     return id;
   }
