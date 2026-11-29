@@ -26,12 +26,37 @@ using VoxelKey=std::array<std::int64_t,3>;
 template<typename Derived> VoxelKey voxel_key(const Eigen::MatrixBase<Derived>&p,double leaf){
  VoxelKey key{};
  for(int d=0;d<3;++d){
+  // Fast path: a correctly rounded double quotient that is not an integer has
+  // the same floor as the exact quotient, and so as the long-double quotient
+  // below (rounding cannot cross an integer it does not land on). Integral or
+  // huge quotients take the original long-double computation unchanged.
+  // Truncation is exact below 2^52, so floor needs no library call.
+  const double q=static_cast<double>(p[d])/leaf;
+  if(q>-0x1p52&&q<0x1p52){
+   const auto t=static_cast<std::int64_t>(q);
+   if(static_cast<double>(t)!=q){key[d]=t-(q<0?1:0);continue;}
+  }
   const long double x=std::floor(static_cast<long double>(p[d])/static_cast<long double>(leaf));
   // Upper bound is exclusive to avoid rounding INT64_MAX upward.
   const long double limit=std::ldexp(1.0L,63);
   if(!std::isfinite(x)||x < -limit || x >= limit)throw std::overflow_error("voxel coordinate exceeds int64 range");
   key[d]=static_cast<std::int64_t>(x);
  }return key;
+}
+// Stable LSD radix sort of records by an unsigned key no larger than max_key.
+template<class Record> void radix_sort_by_key(std::vector<Record>& records,std::uint64_t max_key) {
+  constexpr int kDigit=11;constexpr std::size_t kBuckets=std::size_t{1}<<kDigit;
+  int bits=0;while(bits<64&&(max_key>>bits))++bits;
+  if(records.size()<2||bits==0)return;
+  std::vector<Record> scratch(records.size());
+  std::vector<std::size_t> count(kBuckets);
+  for(int shift=0;shift<bits;shift+=kDigit){
+    std::fill(count.begin(),count.end(),std::size_t{0});
+    for(const auto& r:records)++count[(r.key>>shift)&(kBuckets-1)];
+    std::size_t sum=0;for(auto& c:count){const auto n=c;c=sum;sum+=n;}
+    for(const auto& r:records)scratch[count[(r.key>>shift)&(kBuckets-1)]++]=r;
+    records.swap(scratch);
+  }
 }
 struct FilterVoxelHash {
   std::size_t operator()(const VoxelKey&key)const noexcept{
@@ -57,13 +82,20 @@ template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double
  detail::positive_finite(leaf,"voxel size must be positive and finite");detail::require_finite_cloud(c);
  // Share the reduction across compact and wide keys, preserving both the
  // lexicographic cell order and the input accumulation order within each cell.
+ // Records must already be stably sorted by key. (VoxelChannel is declared
+ // here rather than inside the generic lambda, which crashes Clang 18.)
+ struct VoxelChannel {const Eigen::Matrix<S,Eigen::Dynamic,Eigen::Dynamic>* in;Eigen::Matrix<S,Eigen::Dynamic,Eigen::Dynamic>* out;};
  auto reduce=[&](auto& records)->PointCloud<S>{
- std::stable_sort(records.begin(),records.end(),[](const auto&a,const auto&b){return a.key<b.key;});
  std::size_t cells=0;
  for(std::size_t i=0;i<records.size();++i)if(i==0||records[i].key!=records[i-1].key)++cells;
  PointCloud<S> out(cells);
- Eigen::Index max_rows=0;
- for(const auto& [name,channel]:c.attributes){out.attributes[name].resize(channel.rows(),cells);max_rows=std::max(max_rows,channel.rows());}
+ // Resolve channels once; per-cell name lookups dominated small reductions.
+ std::vector<VoxelChannel> channels;Eigen::Index max_rows=0;
+ for(const auto& entry:c.attributes){
+  const auto& channel=entry.second;auto& target=out.attributes[entry.first];
+  target.resize(channel.rows(),static_cast<Eigen::Index>(cells));
+  channels.push_back({&channel,&target});max_rows=std::max(max_rows,channel.rows());
+ }
  Eigen::VectorXd attribute_scratch(max_rows);
  std::size_t j=0;
  for(std::size_t begin=0;begin<records.size();++j){
@@ -73,18 +105,27 @@ template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double
   std::size_t n=0;
   for(auto k=begin;k<end;++k){++n;mean=mean*(1.0-1.0/n)+c.points.col(records[k].index).template cast<double>()/static_cast<double>(n);}
   out.points.col(j)=mean.template cast<S>();
-  for(const auto& [name,channel]:c.attributes){
-   auto avg=attribute_scratch.head(channel.rows());avg.setZero();n=0;
+  for(const auto& ch:channels){
+   const auto& channel=*ch.in;const auto rows=channel.rows();
+   if(rows==1){
+    // Same per-element expression as the vector form below.
+    double avg=0;n=0;
+    for(auto k=begin;k<end;++k){++n;avg=avg*(1.0-1.0/n)+static_cast<double>(channel(0,static_cast<Eigen::Index>(records[k].index)))/static_cast<double>(n);}
+    (*ch.out)(0,static_cast<Eigen::Index>(j))=static_cast<S>(avg);
+    continue;
+   }
+   auto avg=attribute_scratch.head(rows);avg.setZero();n=0;
    for(auto k=begin;k<end;++k){++n;avg=avg*(1.0-1.0/n)+channel.col(records[k].index).template cast<double>()/static_cast<double>(n);}
-   out.attributes[name].col(j)=avg.template cast<S>();
+   ch.out->col(j)=avg.template cast<S>();
   }
   begin=end;
  }return out;
  };
+ auto stable_by_key=[](auto& records){std::stable_sort(records.begin(),records.end(),[](const auto&a,const auto&b){return a.key<b.key;});};
 
  if(c.empty()){
   struct Record {detail::VoxelKey key;std::size_t index;};
-  std::vector<Record> records;return reduce(records);
+  std::vector<Record> records;stable_by_key(records);return reduce(records);
  }
  // Flooring is monotonic, so six extrema suffice to find the voxel bounds.
  // Unsigned subtraction handles spans crossing zero without signed overflow.
@@ -111,12 +152,15 @@ template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double
    // X is most significant to match std::array's lexicographic ordering.
    records.push_back({(x*extent[1]+y)*extent[2]+z,i});
   }
+  // Radix sort is stable, so equal keys keep input order like stable_sort.
+  detail::radix_sort_by_key(records,volume-1);
   return reduce(records);
  }
  // Extremely sparse or wide ranges retain the full signed-coordinate key.
  struct Record {detail::VoxelKey key;std::size_t index;};
  std::vector<Record> records;records.reserve(c.size());
  for(std::size_t i=0;i<c.size();++i)records.push_back({detail::voxel_key(c.points.col(i),leaf),i});
+ stable_by_key(records);
  return reduce(records);
 }
 // Low-cost representative-per-cell variant; first input point wins each cell.
