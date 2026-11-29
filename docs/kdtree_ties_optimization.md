@@ -146,3 +146,78 @@ Evidence: [1K samples](benchmarks/kdtree_ties_synthetic.csv), [Boreas](benchmark
 [nanoflann summary](benchmarks/nanoflann_ties_summary.csv), and
 [commands, environment and hashes](benchmarks/kdtree_ties_environment.json).
 Reproduce with `python3 benchmarks/run_kdtree_ties.py --work work --output results`.
+
+
+## Addendum: construction cost recovered
+
+The volume construction cost above (0.916×) was investigated in the same paired
+harness. An A/A build, with `9ab5b17` on both sides, showed no harness bias.
+Swapping candidate headers isolated the cause:
+- Value-only `nth_element` (without the index tie-break) was by itself 1.16×
+  faster to construct on Boreas.
+- The tie handling cost about 20%: float32 LiDAR coordinates often have exact
+  ties at the median, so the counting and partition passes ran frequently.
+
+Final construction (`fef6c45`, `b7a996d`):
+- Medians are ordered by axis value only.
+- The parent computes the left half's box once. It serves as the tie check, since
+  copies of the median value can be split only if the left half reaches it, and it
+  is then passed to the left child.
+- When ties exist, a single partition of the left half finds the start of the equal
+  run, and the boundary moves there if the left side keeps at least a quarter of the
+  points. Otherwise the median split stays. That is valid because search never
+  relies on tie layout.
+
+A first box-hint version that still counted and partitioned both halves remained
+5–13% slower than `9ab5b17` in the paired harness. A scratch three-way harness had
+suggested otherwise, and the paired harness is used as the reference.
+
+Re-run of the same `9ab5b17` paired harness on the final code (selected rows; all
+rows are in the summaries):
+
+| Dataset | Queries | Operation | `9ab5b17` ms | Current ms | Ratio | Ranges |
+|---|---:|---|---:|---:|---:|---|
+| volume | 1000 | build | 198.171 | 182.532 | 1.086× | 197.276–199.249 / 178.025–189.903 |
+| volume | 1000 | knn10 | 2.339 | 2.397 | 0.976× | 2.254–3.159 / 2.311–3.206 |
+| volume | 1000 | knn64 | 13.277 | 12.544 | 1.058× | 11.925–13.939 / 11.660–12.998 |
+| volume | 1000 | radius 0.5 m | 0.798 | 0.783 | 1.019× | 0.644–0.867 / 0.676–0.805 |
+| volume | 1000 | radius 0.5 m: radius() vs radius_into() | 0.749 | 0.770 | 0.973× | 0.633–0.801 / 0.659–0.780 |
+| thin | 1000 | build | 149.776 | 139.496 | 1.074× | 149.144–150.104 / 139.369–140.701 |
+| thin | 1000 | knn10 | 1.618 | 1.607 | 1.007× | 1.547–1.956 / 1.529–1.924 |
+| thin | 1000 | knn64 | 7.220 | 6.793 | 1.063× | 6.969–7.467 / 6.711–7.041 |
+| thin | 1000 | radius 0.5 m | 243.794 | 203.593 | 1.197× | 238.278–324.204 / 198.030–209.948 |
+| thin | 1000 | radius 0.5 m: radius() vs radius_into() | 245.104 | 203.557 | 1.204× | 237.742–252.783 / 198.351–208.091 |
+| duplicates | 1000 | build | 173.297 | 133.609 | 1.297× | 171.270–190.463 / 132.797–141.697 |
+| duplicates | 1000 | knn10 | 3.665 | 0.475 | 7.719× | 3.636–3.723 / 0.389–0.502 |
+| duplicates | 1000 | knn64 | 17.147 | 2.389 | 7.177× | 13.293–17.696 / 1.761–2.921 |
+| duplicates | 1000 | radius 0.5 m | 55.018 | 19.301 | 2.851× | 54.305–55.857 / 18.788–20.160 |
+| duplicates | 1000 | radius 0.5 m: radius() vs radius_into() | 47.156 | 18.305 | 2.576× | 43.172–54.740 / 14.244–26.193 |
+| Boreas | 1000 | build | 35.087 | 31.377 | 1.118× | 32.855–44.016 / 28.957–50.520 |
+| Boreas | 1000 | knn10 | 1.731 | 1.739 | 0.995× | 1.631–1.994 / 1.653–1.905 |
+| Boreas | 1000 | knn64 | 8.104 | 8.169 | 0.992× | 7.978–8.882 / 7.963–9.107 |
+| Boreas | 1000 | radius 0.5 m | 90.632 | 78.314 | 1.157× | 87.612–98.634 / 76.212–79.129 |
+| Boreas | 1000 | radius 0.5 m: radius() vs radius_into() | 89.299 | 76.652 | 1.165× | 87.682–93.580 / 74.329–80.505 |
+| Boreas | 10000 | build | 31.073 | 29.209 | 1.064× | 31.056–31.327 / 28.565–29.317 |
+| Boreas | 10000 | nearest | 6.286 | 7.581 | 0.829× | 4.523–7.895 / 4.745–11.055 |
+| Boreas | 10000 | knn10 | 14.103 | 13.792 | 1.023× | 13.097–16.271 / 13.174–15.165 |
+| Boreas | 10000 | knn64 | 74.989 | 74.768 | 1.003× | 72.718–81.238 / 73.700–81.125 |
+| Boreas | 10000 | radius 0 m | 2.817 | 2.964 | 0.950× | 2.788–3.062 / 2.934–3.018 |
+| Boreas | 10000 | radius 0 m: radius() vs radius_into() | 2.862 | 2.876 | 0.995× | 2.796–2.918 / 2.839–3.005 |
+| duplicates | 10000 | build | 213.524 | 166.928 | 1.279× | 213.410–215.737 / 159.644–170.981 |
+| duplicates | 10000 | nearest | 19.183 | 3.341 | 5.742× | 17.820–20.634 / 2.867–4.136 |
+| duplicates | 10000 | knn10 | 48.915 | 6.986 | 7.002× | 44.081–61.392 / 5.235–11.822 |
+| duplicates | 10000 | knn64 | 140.392 | 17.293 | 8.118× | 138.547–142.163 / 16.887–17.469 |
+| duplicates | 10000 | radius 0 m | 54.822 | 42.143 | 1.301× | 52.685–70.402 / 38.246–49.949 |
+| duplicates | 10000 | radius 0 m: radius() vs radius_into() | 68.822 | 49.776 | 1.383× | 62.105–74.486 / 44.489–52.113 |
+
+Construction is now 1.06–1.30× faster than `9ab5b17` on every dataset, and the
+duplicate and radius gains are retained. Other query rows are within variation.
+Boreas 10K nearest measured 0.83× with heavily overlapping ranges
+(4.5–7.9 ms versus 4.7–11.1 ms), which is not taken as a regression. The nanoflann rerun
+([summary](benchmarks/nanoflann_hint_summary.csv)) shows ApexCloud construction
+ahead on Boreas (leaf-10 nanoflann), volume, thin and duplicates (0.95–1.55×). k64
+favors ApexCloud on Boreas, volume and thin (1.13–1.51×). Duplicate queries are
+2–26× faster. Boreas radius is within about 8%, and nanoflann still leads volume
+and thin small-k by up to about 18%.
+Evidence: `kdtree_hint_*` and `nanoflann_hint_*` files and
+[environment](benchmarks/kdtree_hint_environment.json).
