@@ -79,6 +79,10 @@ Queries probes(const Cloud& c,std::size_t n){
 double metric(const Matrix& m,std::size_t i,const Eigen::Vector3d& q){
   double s=0;for(int d=0;d<3;++d){const double delta=q[d]-m(d,static_cast<Eigen::Index>(i));s+=delta*delta;}return s;
 }
+// nanoflann's radius search is exclusive (dist < r^2); ApexCloud's is inclusive.
+// For doubles, dist < nextafter(r^2, +inf) is exactly dist <= r^2, so both
+// libraries are asked for the same set.
+double inclusive(double r){return std::nextafter(r*r,std::numeric_limits<double>::infinity());}
 std::uint64_t mix(std::uint64_t h,double d){return (h^std::bit_cast<std::uint64_t>(d))*1099511628211ULL;}
 
 // Validation: identical sorted distance bits from both libraries, valid and
@@ -105,7 +109,7 @@ void validate(const Cloud& c,const Queries& q,const apexcloud::KDTree<double>& a
     }
     const auto a=apex.radius(q[qi],radius);
     nanoflann::SearchParameters sorted;sorted.sorted=true;
-    require(nano.tree->radiusSearch(q[qi].data(),radius*radius,matches,sorted)==a.size()&&matches.size()==a.size(),"radius count");
+    require(nano.tree->radiusSearch(q[qi].data(),inclusive(radius),matches,sorted)==a.size()&&matches.size()==a.size(),"radius count");
     std::vector<std::uint32_t> na;std::vector<std::size_t> aa;
     for(std::size_t j=0;j<a.size();++j){
       require(std::bit_cast<std::uint64_t>(a[j].squared_distance)==std::bit_cast<std::uint64_t>(matches[j].second),"radius distance bits");
@@ -127,7 +131,7 @@ std::uint64_t nano_knn(const Nano& t,const Queries& q,std::size_t k,std::vector<
   std::uint64_t h=1;for(const auto& p:q){const auto n=t.tree->knnSearch(p.data(),k,ids.data(),ds.data());require(n==k,"nanoflann kNN count");for(std::size_t j=0;j<n;++j)h=mix(h,ds[j]);}return h;}
 std::uint64_t nano_radius(const Nano& t,const Queries& q,double r,std::vector<nanoflann::ResultItem<std::uint32_t,double>>& matches){
   nanoflann::SearchParameters sorted;sorted.sorted=true;std::uint64_t h=1;
-  for(const auto& p:q){require(t.tree->radiusSearch(p.data(),r*r,matches,sorted)==matches.size(),"nanoflann radius count");for(const auto& m:matches)h=mix(h,m.second);}return h;}
+  for(const auto& p:q){require(t.tree->radiusSearch(p.data(),inclusive(r),matches,sorted)==matches.size(),"nanoflann radius count");for(const auto& m:matches)h=mix(h,m.second);}return h;}
 
 template<class F> double timed(F&& fn,std::uint64_t& checksum){const auto a=Clock::now();checksum=fn();const auto b=Clock::now();sink=checksum;return std::chrono::duration<double,std::milli>(b-a).count();}
 void row(const std::string& ds,const Cloud& c,std::size_t queries,const std::string& op,const std::string& impl,std::size_t leaf,std::size_t rep,double ms,std::uint64_t checksum){

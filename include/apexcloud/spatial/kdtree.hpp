@@ -2,11 +2,14 @@
 #pragma once
 
 #include <apexcloud/core/cloud.hpp>
+#include <apexcloud/parallel/parallel.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <thread>
+#include <exception>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -109,6 +112,11 @@ ScaledSquaredDistance wide_squared_distance(const Eigen::MatrixBase<A>& a, const
 }
 }
 
+// Median (default) balances point counts per split. Sliding midpoint halves the
+// occupied span instead; it builds faster and measured faster queries on
+// heavily quantized or far-return scans, but slower ones on dense Velodyne
+// scans. Query results are identical for either rule.
+enum class KDTreeSplitRule { median, midpoint };
 // Owns its coordinates: subsequent source mutation and destruction are safe.
 // Exact Euclidean queries; ties are ordered by original point index.
 template <typename Scalar = float> class KDTree {
@@ -123,6 +131,7 @@ template <typename Scalar = float> class KDTree {
   std::vector<Node> nodes_;
   std::ptrdiff_t root_=-1;
   std::size_t leaf_size_;
+  KDTreeSplitRule split_rule_=KDTreeSplitRule::median;
   // Bounding box of all points. Initial per-axis offsets from the query to it
   // bound every point's delta, so cells inherit them until a split replaces
   // that axis (a split inside the box is never closer to q than the box).
@@ -138,63 +147,105 @@ template <typename Scalar = float> class KDTree {
   // Construction partitions contiguous records instead of indices into the
   // coordinate matrix, avoiding an indirection per comparison and box update.
   struct BuildRecord { double p[3]; std::size_t index; };
-  std::ptrdiff_t build(std::vector<BuildRecord>& records,std::size_t first,std::size_t last) {
-    if(first==last)return -1;
-    const auto id=static_cast<std::ptrdiff_t>(nodes_.size());
-    nodes_.push_back({first,last});
-    const bool leaf=last-first<=leaf_size_;
-    // Every internal node needs its box for axis selection; the root's box is
-    // also the search's initial bound, so a root leaf computes it as well.
-    if(leaf&&id!=0)return id;
-    double lower[3],upper[3];
+  static void record_box(const std::vector<BuildRecord>& records,std::size_t first,std::size_t last,double* lower,double* upper) {
     for(int d=0;d<3;++d)lower[d]=upper[d]=records[first].p[d];
     for(auto pos=first+1;pos<last;++pos)for(int d=0;d<3;++d){
       const double v=records[pos].p[d];lower[d]=std::min(lower[d],v);upper[d]=std::max(upper[d],v);
     }
-    if(id==0){lower_=Eigen::Vector3d(lower[0],lower[1],lower[2]);upper_=Eigen::Vector3d(upper[0],upper[1],upper[2]);}
+  }
+  // `box`, when given, is the precomputed {lower[3], upper[3]} of the range.
+  // Nodes are appended to `nodes` in preorder. With spawn_depth > 0 the two
+  // subtrees of a large node are built concurrently into separate arrays and
+  // spliced afterwards; record ranges are disjoint and each range is processed
+  // exactly as in a serial build, so the tree is identical for any thread count.
+  static constexpr std::size_t kParallelBuildMin=32768;
+  std::ptrdiff_t build(std::vector<BuildRecord>& records,std::size_t first,std::size_t last,const double* box,
+                       std::vector<Node>& nodes,bool root,unsigned spawn_depth) {
+    if(first==last)return -1;
+    const auto id=static_cast<std::ptrdiff_t>(nodes.size());
+    nodes.push_back({first,last});
+    const bool leaf=last-first<=leaf_size_;
+    // Every internal node needs its box for axis selection; the root's box is
+    // also the search's initial bound, so a root leaf computes it as well.
+    if(leaf&&!root)return id;
+    double lower[3],upper[3];
+    if(box){for(int d=0;d<3;++d){lower[d]=box[d];upper[d]=box[3+d];}}
+    else record_box(records,first,last,lower,upper);
+    if(root){lower_=Eigen::Vector3d(lower[0],lower[1],lower[2]);upper_=Eigen::Vector3d(upper[0],upper[1],upper[2]);}
     if(leaf)return id;
     // Identical coordinates (== on every axis, so +0/-0 give equal distances):
     // one leaf ordered by original index. Every point has the same distance, so
     // searches take points in index order and stop at the first rejection.
     if(lower[0]==upper[0]&&lower[1]==upper[1]&&lower[2]==upper[2]){
       std::sort(records.begin()+first,records.begin()+last,[](const BuildRecord& a,const BuildRecord& b){return a.index<b.index;});
-      nodes_[id].axis=kCoincidentLeaf;return id;
+      nodes[id].axis=kCoincidentLeaf;return id;
     }
     int axis=0;auto widest=detail::scaled_difference_square(upper[0],lower[0]);
     for(int d=1;d<3;++d){
       const auto width=detail::scaled_difference_square(upper[d],lower[d]);
       if(widest<width){axis=d;widest=width;}
     }
-    // Median by axis value. Without ties this is the plain median split.
-    const auto mid=first+(last-first)/2;
-    std::nth_element(records.begin()+first,records.begin()+mid,records.begin()+last,
-      [axis](const BuildRecord& a,const BuildRecord& b){return a.p[axis]<b.p[axis];});
-    const double split=records[mid].p[axis];
-    auto boundary=mid;
-    // Read-only tie check; equal values may sit on both sides of mid.
-    std::size_t equal_left=0,equal_right=0;
-    for(auto pos=first;pos<mid;++pos)equal_left+=records[pos].p[axis]==split;
-    for(auto pos=mid+1;pos<last;++pos)equal_right+=records[pos].p[axis]==split;
-    if(equal_left+equal_right){
-      // Gather the equal run [lo, hi) around mid.
-      std::partition(records.begin()+first,records.begin()+mid,[axis,split](const BuildRecord& r){return r.p[axis]<split;});
-      std::partition(records.begin()+mid,records.begin()+last,[axis,split](const BuildRecord& r){return r.p[axis]==split;});
-      const auto lo=mid-equal_left,hi=mid+1+equal_right;
-      // Put the whole run on one side when both sides keep at least a quarter
-      // of the points, so copies of one coordinate stay together. Otherwise
-      // split the run by original index at the median.
-      const auto quarter=(last-first)/4;
-      auto balanced=[&](std::size_t b){return b>first&&b<last&&b-first>=quarter&&last-b>=quarter;};
-      const bool use_lo=balanced(lo),use_hi=balanced(hi);
-      if(use_lo&&(!use_hi||mid-lo<=hi-mid))boundary=lo;
-      else if(use_hi)boundary=hi;
-      else std::nth_element(records.begin()+lo,records.begin()+mid,records.begin()+hi,
-        [](const BuildRecord& a,const BuildRecord& b){return a.index<b.index;});
+    std::size_t boundary=first;double split=0;double left_box[6];const double* left_hint=nullptr;
+    if(split_rule_==KDTreeSplitRule::midpoint){
+      // Sliding midpoint: split the occupied span in half; values below go left.
+      // An overflowing span or a nearly empty side falls back to the median below.
+      const double middle=lower[axis]+(upper[axis]-lower[axis])*0.5;
+      if(std::isfinite(middle)){
+        boundary=static_cast<std::size_t>(std::partition(records.begin()+first,records.begin()+last,
+          [axis,middle](const BuildRecord& r){return r.p[axis]<middle;})-records.begin());
+        split=middle;
+        // Bound the depth (~64 ln n) on pathological spacings: a side with less
+        // than 1/64 of the points takes the median split instead.
+        if(std::min(boundary-first,last-boundary)<(last-first)/64)boundary=first;
+      }
+    }
+    if(boundary==first||boundary==last){
+      // Median by axis value. Without ties this is the plain median split.
+      const auto mid=first+(last-first)/2;
+      std::nth_element(records.begin()+first,records.begin()+mid,records.begin()+last,
+        [axis](const BuildRecord& a,const BuildRecord& b){return a.p[axis]<b.p[axis];});
+      split=records[mid].p[axis];boundary=mid;
+      // The left child's box doubles as the tie check: copies of the median value
+      // are split across children only if the left half reaches it. Otherwise all
+      // of them are already on the right and the box is passed down unchanged.
+      bool left_ties=false;
+      const bool left_internal=mid-first>leaf_size_;
+      if(left_internal){record_box(records,first,mid,left_box,left_box+3);left_ties=left_box[3+axis]==split;}
+      else{double high=records[first].p[axis];for(auto pos=first+1;pos<mid;++pos)high=std::max(high,records[pos].p[axis]);left_ties=high==split;}
+      if(left_ties){
+        // One partition of the left half finds where the equal run starts. Move
+        // the boundary there (all copies of the median value go right) when the
+        // left side keeps at least a quarter of the points; otherwise keep the
+        // median. Either split is valid, since search never relies on tie layout.
+        const auto lo=static_cast<std::size_t>(std::partition(records.begin()+first,records.begin()+mid,
+          [axis,split](const BuildRecord& r){return r.p[axis]<split;})-records.begin());
+        if(lo>first&&lo-first>=(last-first)/4)boundary=lo;
+      }
+      left_hint=left_internal&&boundary==mid?left_box:nullptr;
     }
     // Left values are <= split and right values are >= split for every choice.
-    nodes_[id].axis=axis;nodes_[id].split=split;
-    build(records,first,boundary);
-    const auto right=build(records,boundary,last);nodes_[id].right=right;
+    nodes[id].axis=axis;nodes[id].split=split;
+    if(spawn_depth>0&&last-first>=kParallelBuildMin){
+      std::vector<Node> left_nodes,right_nodes;std::exception_ptr left_error;
+      {
+        std::jthread worker([&]{
+          try{build(records,first,boundary,left_hint,left_nodes,false,spawn_depth-1);}
+          catch(...){left_error=std::current_exception();}
+        });
+        build(records,boundary,last,nullptr,right_nodes,false,spawn_depth-1);
+      }
+      if(left_error)std::rethrow_exception(left_error);
+      auto splice=[&nodes](const std::vector<Node>& part){
+        const auto offset=static_cast<std::ptrdiff_t>(nodes.size());
+        for(auto node:part){if(node.right>=0)node.right+=offset;nodes.push_back(node);}
+        return part.empty()?std::ptrdiff_t{-1}:offset;
+      };
+      splice(left_nodes);
+      const auto right=splice(right_nodes);nodes[id].right=right;
+      return id;
+    }
+    build(records,first,boundary,left_hint,nodes,false,spawn_depth);
+    const auto right=build(records,boundary,last,nullptr,nodes,false,spawn_depth);nodes[id].right=right;
     return id;
   }
   template <typename Derived> static Eigen::Vector3d query(const Eigen::MatrixBase<Derived>& q) {
@@ -283,6 +334,71 @@ template <typename Scalar = float> class KDTree {
     const double bound=offset[0]*offset[0]+offset[1]*offset[1]+offset[2]*offset[2];
     if(bound>=kMinBound&&bound<=kMaxBound)return detail::ScaledSquaredDistance{bound*kBoundShrink,0}<=limit;
     return detail::scaled_difference_square(q[n.axis],n.split)<=limit;
+  }
+  // Plain kNN path for the common case in which every examined distance is
+  // ordinary: candidates are the public {index, double distance} pairs, ordered
+  // by (distance, index), which equals the scaled order for exponent-0 values.
+  // Returns false at the first non-ordinary distance; the caller then reruns the
+  // exact scaled search, so results never differ.
+  static bool plain_less(const Neighbor& a,const Neighbor& b) {
+    return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);
+  }
+  template<int Set> static void insert_plain(std::vector<Neighbor>& set,std::size_t k,const Neighbor& candidate) {
+    if constexpr(Set==kLinearSet){
+      if(set.size()<k)set.push_back(candidate);
+      auto pos=set.size()-1;
+      while(pos>0&&plain_less(candidate,set[pos-1])){set[pos]=set[pos-1];--pos;}
+      set[pos]=candidate;
+    }else{
+      auto pos=std::upper_bound(set.begin(),set.end(),candidate,plain_less);
+      if(set.size()<k){const auto offset=pos-set.begin();set.push_back(candidate);pos=set.begin()+offset;}
+      std::move_backward(pos,set.end()-1,set.end());
+      *pos=candidate;
+    }
+  }
+  static bool may_contain_plain(const double* offset,const Eigen::Vector3d& q,const Node& n,double worst) {
+    const double bound=offset[0]*offset[0]+offset[1]*offset[1]+offset[2]*offset[2];
+    if(bound>=kMinBound&&bound<=kMaxBound)return bound*kBoundShrink<=worst;
+    return detail::scaled_difference_square(q[n.axis],n.split)<=detail::ScaledSquaredDistance{worst,0};
+  }
+  template<int Set> bool search_knn_plain(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Neighbor>& set,double* offset) const {
+    const auto& n=nodes_[id];
+    if(n.axis<0){
+      const double* data=points_.data();
+      double limit=set.size()<k?std::numeric_limits<double>::infinity():set.back().squared_distance*kRejectSlack;
+      if(n.axis==kCoincidentLeaf){
+        const double plain=plain_squared_distance(data+3*n.first,q);
+        if(reject(plain,limit))return true;
+        if(!ordinary_point(n.first,q,plain))return false;
+        for(auto pos=n.first;pos<n.last;++pos){
+          const Neighbor candidate{order_[pos],plain};
+          if(set.size()==k&&!plain_less(candidate,set.back()))break;
+          insert_plain<Set>(set,k,candidate);
+        }
+        return true;
+      }
+      for(auto pos=n.first;pos<n.last;++pos){
+        const double* p=data+3*pos;
+        const double dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
+        const double plain=detail::plain_square_sum(dx,dy,dz);
+        if(reject(plain,limit))continue;
+        if(!(plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(dx)&&detail::ordinary_delta(dy)&&detail::ordinary_delta(dz)))return false;
+        const Neighbor candidate{order_[pos],plain};
+        if(set.size()<k||plain_less(candidate,set.back())){
+          insert_plain<Set>(set,k,candidate);
+          if(set.size()==k)limit=set.back().squared_distance*kRejectSlack;
+        }
+      }
+      return true;
+    }
+    const bool left_first=q[n.axis]<=n.split;
+    const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
+    if(!search_knn_plain<Set>(near,q,k,set,offset))return false;
+    const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
+    bool ok=true;
+    if(set.size()<k||may_contain_plain(offset,q,n,set.back().squared_distance))ok=search_knn_plain<Set>(far,q,k,set,offset);
+    offset[n.axis]=previous;
+    return ok;
   }
   template<int Set> void search_knn(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Candidate>& set,double* offset) const {
     const auto& n=nodes_[id];
@@ -427,7 +543,10 @@ public:
   // A positive leaf size trades traversal against contiguous brute-force work.
   // Construction temporarily holds one 32-byte record per point next to the
   // final coordinates and indices.
-  explicit KDTree(const PointCloud<Scalar>& cloud,std::size_t leaf_size=16):leaf_size_(leaf_size) {
+  // `threads` (0 = hardware concurrency) builds large subtrees concurrently;
+  // the resulting tree and every query result are identical to threads = 1.
+  explicit KDTree(const PointCloud<Scalar>& cloud,std::size_t leaf_size=16,std::size_t threads=1,
+                  KDTreeSplitRule split_rule=KDTreeSplitRule::median):leaf_size_(leaf_size),split_rule_(split_rule) {
     if(!leaf_size_)throw std::invalid_argument("KDTree leaf size must be positive");
     const auto n=static_cast<std::size_t>(cloud.points.cols());
     std::vector<BuildRecord> records(n);
@@ -438,7 +557,9 @@ public:
         throw std::invalid_argument("KDTree coordinates must be finite");
     }
     nodes_.reserve(node_count(n));
-    root_=build(records,0,n);
+    if(threads==0)threads=std::max(1u,std::thread::hardware_concurrency());
+    unsigned spawn_depth=0;while(spawn_depth<16&&(std::size_t{1}<<spawn_depth)<threads)++spawn_depth;
+    root_=build(records,0,n,nullptr,nodes_,true,spawn_depth);
     // Keep original indices separately, but make each leaf's XYZ contiguous.
     points_.resize(3,static_cast<Eigen::Index>(n));order_.resize(n);
     for(std::size_t pos=0;pos<n;++pos){
@@ -456,6 +577,10 @@ public:
     if(k==0) return out;
     workspace.reserve(k);double offset[3];initial_offsets(v,offset);
     if(k<=kSortedCandidateLimit){
+      const bool plain=k<=kLinearInsertLimit?search_knn_plain<kLinearSet>(root_,v,k,out,offset)
+                                           :search_knn_plain<kBinarySet>(root_,v,k,out,offset);
+      if(plain)return out;
+      out.clear();initial_offsets(v,offset);
       if(k<=kLinearInsertLimit)search_knn<kLinearSet>(root_,v,k,heap,offset);
       else search_knn<kBinarySet>(root_,v,k,heap,offset);
       out.resize(heap.size());
@@ -513,20 +638,39 @@ public:
   template<typename Derived> std::vector<Neighbor> radius(const Eigen::MatrixBase<Derived>&q,double r) const {
     QueryWorkspace workspace;radius_into(q,r,workspace);return std::move(workspace.results_);
   }
-  template<typename Derived> std::vector<std::vector<Neighbor>> batch_knn(const Eigen::MatrixBase<Derived>&q,std::size_t k)const {
+  // Batch queries split the columns into one contiguous chunk per thread, each
+  // with its own workspace. Results are identical for any thread count; a
+  // worker exception is rethrown after all workers join.
+  template<typename Derived> std::vector<std::vector<Neighbor>> batch_knn(const Eigen::MatrixBase<Derived>&q,std::size_t k,std::size_t threads=1)const {
     if(q.rows()!=3)throw std::invalid_argument("batch query must be 3 by N");
-    std::vector<std::vector<Neighbor>> out;out.reserve(q.cols());
-    for(Eigen::Index i=0;i<q.cols();++i)out.push_back(knn(q.col(i),k));
+    std::vector<std::vector<Neighbor>> out(static_cast<std::size_t>(q.cols()));
+    for_chunks(out.size(),threads,[&](std::size_t begin,std::size_t end){
+      QueryWorkspace workspace;
+      for(auto i=begin;i<end;++i){const auto& hits=knn_into(q.col(static_cast<Eigen::Index>(i)),k,workspace);out[i].assign(hits.begin(),hits.end());}
+    });
     return out;
   }
-  template<typename Derived> std::vector<std::vector<Neighbor>> batch_radius(const Eigen::MatrixBase<Derived>&q,double r)const {
+  template<typename Derived> std::vector<std::vector<Neighbor>> batch_radius(const Eigen::MatrixBase<Derived>&q,double r,std::size_t threads=1)const {
     if(q.rows()!=3)throw std::invalid_argument("batch query must be 3 by N");
     if(!std::isfinite(r)||r<0)throw std::invalid_argument("radius must be finite and nonnegative");
-    std::vector<std::vector<Neighbor>> out;out.reserve(q.cols());
-    for(Eigen::Index i=0;i<q.cols();++i)out.push_back(radius(q.col(i),r));
+    std::vector<std::vector<Neighbor>> out(static_cast<std::size_t>(q.cols()));
+    for_chunks(out.size(),threads,[&](std::size_t begin,std::size_t end){
+      QueryWorkspace workspace;
+      for(auto i=begin;i<end;++i){const auto& hits=radius_into(q.col(static_cast<Eigen::Index>(i)),r,workspace);out[i].assign(hits.begin(),hits.end());}
+    });
     return out;
+  }
+private:
+  template<class Function> static void for_chunks(std::size_t count,std::size_t threads,Function fn) {
+    if(threads==0)threads=std::max(1u,std::thread::hardware_concurrency());
+    threads=std::max<std::size_t>(1,std::min(threads,count));
+    parallel_for(threads,[&](std::size_t t){
+      const auto begin=count*t/threads,end=count*(t+1)/threads;fn(begin,end);
+    },threads);
   }
 };
 template<typename S> KDTree(const PointCloud<S>&)->KDTree<S>;
 template<typename S> KDTree(const PointCloud<S>&,std::size_t)->KDTree<S>;
+template<typename S> KDTree(const PointCloud<S>&,std::size_t,std::size_t)->KDTree<S>;
+template<typename S> KDTree(const PointCloud<S>&,std::size_t,std::size_t,KDTreeSplitRule)->KDTree<S>;
 } // namespace apexcloud

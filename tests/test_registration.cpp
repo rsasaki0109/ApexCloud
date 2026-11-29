@@ -1,4 +1,5 @@
 #include <apexcloud/registration/icp.hpp>
+#include <apexcloud/registration/gicp.hpp>
 #include <iostream>
 #include <random>
 #include <stdexcept>
@@ -28,5 +29,63 @@ int main() {
   apexcloud::ICPOptions options;options.max_correspondence_distance=1.5e200;
   auto huge=apexcloud::icp(huge_source,huge_target,options);
   check(huge.correspondences==1 && std::abs(huge.rmse/1e200-1)<1e-12);
+  // GICP on structured scenes: three orthogonal walls plus a cylinder, sampled
+  // on independent grids so source and target points never coincide.
+  {
+    auto scene=[](double phase){
+      std::vector<Eigen::Vector3d> pts;
+      for(int a=0;a<60;++a)for(int b=0;b<60;++b){
+        const double u=(a+phase)*0.1,v=(b+phase)*0.1;
+        pts.emplace_back(u,v,0);pts.emplace_back(u,0,v);pts.emplace_back(0,u,v);
+      }
+      for(int a=0;a<120;++a)for(int b=0;b<30;++b){
+        const double th=(a+phase)*2*3.14159265358979323846/120,z=(b+phase)*0.1;
+        pts.emplace_back(3+0.8*std::cos(th),3+0.8*std::sin(th),z);
+      }
+      apexcloud::PointCloud<double> c(pts.size());
+      for(std::size_t i=0;i<pts.size();++i)c.points.col(static_cast<Eigen::Index>(i))=pts[i];
+      return c;
+    };
+    const auto target=scene(0.0);auto source=scene(0.5);
+    Eigen::Matrix4d truth=Eigen::Matrix4d::Identity();
+    truth.topLeftCorner<3,3>()=Eigen::AngleAxisd(0.06,Eigen::Vector3d(0.2,-0.5,1).normalized()).toRotationMatrix();
+    truth.topRightCorner<3,1>()=Eigen::Vector3d(0.12,-0.08,0.05);
+    // source = truth^-1 * (resampled scene), so the true source->target transform is `truth`.
+    const Eigen::Matrix4d inverse=truth.inverse();
+    source.points=(inverse.topLeftCorner<3,3>()*source.points).colwise()+inverse.topRightCorner<3,1>();
+    apexcloud::GICPOptions options;options.max_correspondence_distance=0.5;
+    const auto result=apexcloud::gicp(source,target,options);
+    check(result.converged);
+    const Eigen::Matrix3d dr=result.transformation.topLeftCorner<3,3>()*truth.topLeftCorner<3,3>().transpose();
+    const double rot_err=Eigen::AngleAxisd(dr).angle(),trans_err=(result.transformation.topRightCorner<3,1>()-truth.topRightCorner<3,1>()).norm();
+    // Resampled surfaces leave a small bias; the walls and cylinder still pin all six DOF.
+    check(rot_err<2e-3&&trans_err<5e-3);
+    // Grids offset by half a 0.1 cell: nearest distances are at most the half diagonal (~0.0707).
+    check(result.fitness>0.95&&std::isfinite(result.rmse)&&result.rmse<0.075);
+    // Identical result for any thread count (fixed chunked reduction order).
+    for(std::size_t threads:{std::size_t(2),std::size_t(4),std::size_t(0)}){
+      auto threaded=options;threaded.threads=threads;
+      const auto other=apexcloud::gicp(source,target,threaded);
+      check(other.iterations==result.iterations&&other.transformation==result.transformation);
+    }
+    // Starting at the true transform converges immediately to (almost) the same pose.
+    const auto warm=apexcloud::gicp(source,target,options,result.transformation);
+    check(warm.converged&&warm.iterations<=3&&(warm.transformation-result.transformation).norm()<1e-6);
+    // Invalid options and inputs.
+    auto bad=options;bad.covariance_neighbors=2;
+    bool threw=false;try{apexcloud::gicp(source,target,bad);}catch(const std::invalid_argument&){threw=true;}check(threw);
+    bad=options;bad.covariance_epsilon=0;threw=false;try{apexcloud::gicp(source,target,bad);}catch(const std::invalid_argument&){threw=true;}check(threw);
+    bad=options;bad.max_correspondence_distance=-1;threw=false;try{apexcloud::gicp(source,target,bad);}catch(const std::invalid_argument&){threw=true;}check(threw);
+    Eigen::Matrix4d skewed=Eigen::Matrix4d::Identity();skewed(0,1)=0.5;
+    threw=false;try{apexcloud::gicp(source,target,options,skewed);}catch(const std::invalid_argument&){threw=true;}check(threw);
+    apexcloud::PointCloud<double> tiny(5);tiny.points.setRandom();
+    threw=false;try{apexcloud::gicp(tiny,target,options);}catch(const std::invalid_argument&){threw=true;}check(threw);
+    auto nan_source=source;nan_source.points(0,3)=std::numeric_limits<double>::quiet_NaN();
+    threw=false;try{apexcloud::gicp(nan_source,target,options);}catch(const std::invalid_argument&){threw=true;}check(threw);
+    // No correspondences within range: not converged, infinite rmse, zero fitness.
+    auto far_source=source;far_source.points.row(0).array()+=100;
+    const auto far=apexcloud::gicp(far_source,target,options);
+    check(!far.converged&&far.fitness==0&&!std::isfinite(far.rmse));
+  }
   std::cout<<"registration passed\n";
 }

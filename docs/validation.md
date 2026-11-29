@@ -188,3 +188,33 @@ index) through kNN, nearest and `radius_into`. All recorded commands exited 0.
 Every same-binary query matched `9ab5b17` exactly. The nanoflann adapter validated
 bit-identical distances and an exhaustive oracle on every query. Allocation
 counts remain zero for nearest and reserved kNN.
+
+## Voxel radix/fast-key follow-up
+
+All 12 suites pass in Release (Eigen 3.4.0), ASan/UBSan, TSan, Eigen 5.0.0,
+GCC and Clang `-march=native -ffp-contract=fast`, and the PCL/small_gicp build.
+Clang 18 initially crashed compiling a local struct inside the generic reducer
+lambda; it is now declared at function scope. New tests check `voxel_key`
+against an independent long-double floor at leaf multiples and neighbours. Every
+same-binary output matched `115e81b` exactly, and the external adapter's
+centroid oracle passed in all three runs.
+
+## Threads, additional scans and GICP
+
+All 12 suites pass in Release (Eigen 3.4.0), ASan/UBSan, TSan, Eigen 5.0.0,
+GCC and Clang `-march=native -ffp-contract=fast`, and the PCL/small_gicp build.
+New tests cover threaded construction and batches (identical to serial), voxel
+centroids of identical far-field points on cell boundaries, and GICP (accuracy,
+thread determinism, warm start, invalid inputs). The Aeva fixture exposed the
+voxel rounding bug fixed in `69f76cc`. The multi-dataset, thread and GICP
+recorded runs exited 0. Competitor voxel outputs that fail the oracle are
+recorded as unverified rows without timing.
+
+## Split rule and plain kNN follow-up
+
+All 12 suites pass in all seven configurations. New tests run the midpoint split
+rule against the oracle on far outliers, exponential spacing, and quantized,
+duplicate and threaded cases. The existing extreme-scale tests exercise the
+plain-kNN fallback. A validation run on the cropped Aeva cloud found that
+nanoflann's radius search is exclusive; the adapter now requests an inclusive
+radius. All recorded commands exited 0 with full-output equality checks.
