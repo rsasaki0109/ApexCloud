@@ -2,6 +2,73 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
+## Current: direct radius results and tie-aware splits
+
+Same-binary against `9ab5b17`, exact outputs checked for every query: radius
+1.14–1.19× faster on Boreas/thin and 2.9× on duplicates. Duplicate nearest/kNN
+are 4.6–10.7× faster and duplicate construction 1.15×. Volume construction
+measures 0.92× because of the added tie check. Against nanoflann 2.0.2, Boreas
+radius is now at parity and duplicate construction and queries favor ApexCloud.
+Volume radius and volume/thin small-k still favor nanoflann by about 7–20%.
+[Report](kdtree_ties_optimization.md).
+
+## Earlier: construction, coincident points, k64 and radius reuse
+
+Same-binary against `8fa9d84`, exact outputs checked for every query:
+construction 1.20–2.37× faster, duplicate-heavy nearest/kNN 5.9–9.8×, k64
+1.09–1.19×, other queries unchanged within variation. New `radius_into` reuses
+a workspace with zero allocations once warm. Against nanoflann 2.0.2 on the same
+host:
+
+| Workload | ApexCloud ms | nanoflann ms (leaf 16) | nanoflann / ApexCloud |
+| :--- | ---: | ---: | ---: |
+| Boreas build | 30.952 | 29.160 | 0.942× |
+| Volume build | 205.307 | 244.320 | 1.190× |
+| Boreas 10K kNN10 | 17.175 | 17.929 | 1.044× |
+| Boreas 10K kNN64 | 83.082 | 88.513 | 1.065× |
+| Boreas 10K radius 0.5 m | 827.366 | 667.751 | 0.807× |
+| Thin 1K kNN64 | 8.210 | 13.281 | 1.618× |
+| Duplicates 1K kNN10 | 3.704 | 6.803 | 1.837× |
+| Duplicates 1K radius 0.5 m | 41.071 | 20.894 | 0.509× |
+
+Radius queries and duplicate construction still favor nanoflann; small-k
+volume/thin results are near parity. [Report](kdtree_build_optimization.md).
+
+## Earlier: root bounding-box bound
+
+KD queries now start from the query's distance to the box of all points. This
+helps axes that the tree never splits. Same-binary before/after against `30bf5d4`
+with exact output checks: million-point thin cloud nearest/k1/k10/k17 improve
+1.31–2.27× in 1K- and 10K-query runs. Boreas, volume and duplicate queries are
+unchanged within variation, and construction measures 1–3.5% slower. Against
+nanoflann 2.0.2, thin small-k moved from about 2× slower to within about 10%.
+Construction, k64, radius and duplicate-heavy queries still favor nanoflann.
+[Report](kdtree_root_bounds.md).
+
+## Earlier: nanoflann 2.0.2 exact-search comparison
+
+Same host and inputs as the cell-bound section below, single thread, double
+coordinates, bit-identical distances checked for every query (exhaustive oracle
+on all queries). Ratio is nanoflann time / ApexCloud time; above 1 means
+ApexCloud is faster. nanoflann leaf 16 shown; leaf 10 is in the
+[full report](nanoflann_comparison.md).
+
+| Workload | ApexCloud ms | nanoflann ms | Ratio |
+| :--- | ---: | ---: | ---: |
+| Boreas build (ApexCloud snapshot / nanoflann in place) | 35.946 | 27.857 | 0.775× |
+| Boreas 10K nearest | 7.157 | 7.941 | 1.110× |
+| Boreas 10K kNN10 | 17.563 | 19.551 | 1.113× |
+| Boreas 10K kNN64 | 92.148 | 75.972 | 0.824× |
+| Boreas 10K radius 0.5 m | 835.260 | 621.453 | 0.744× |
+| Thin 1M, 1K nearest | 2.401 | 1.137 | 0.474× |
+| Duplicates 1M, 1K kNN17 | 50.924 | 14.815 | 0.291× |
+
+ApexCloud is ahead for small-k kNN on Boreas and uniform data. nanoflann is
+ahead for construction, large k, radius, thin clouds and duplicate-heavy data.
+On duplicates, part of the gap is ApexCloud's guaranteed index order among equal
+distances, which nanoflann does not provide. ApexCloud is therefore not the
+fastest exact KD search overall.
+
 ## Current: cell bounds, leaf rejection and sorted small-k candidates
 
 KD search now prunes far cells by accumulated per-axis offsets, rejects leaf

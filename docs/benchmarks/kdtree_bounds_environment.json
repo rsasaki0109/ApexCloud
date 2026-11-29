@@ -1,0 +1,146 @@
+{
+  "baseline_revision": "30bf5d4218ec18676544e34b9180999724d9d447",
+  "started_utc": "2026-11-29T03:49:08+00:00",
+  "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "flags": "CMake Release -O3 -DNDEBUG -std=gnu++20; no fast-math or architecture flags",
+  "eigen": "3.4.0 (distribution libeigen3-dev)",
+  "os": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Processor @ 2.30GHz\nCPU family:                              6\nModel:                                   173\nThread(s) per core:                      1\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                1\nBogoMIPS:                                4600.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid bus_lock_detect cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               256 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                504 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "threads": 1,
+  "host": "shared cloud VM; no affinity; dynamic frequency; commands sequential after builds; no hardware performance counters collected",
+  "leaf_size": 16,
+  "nanoflann_version": "2.0.2",
+  "nanoflann_commit": "79c9a8ad8b80bf32add3be4529a5bda250fd276b",
+  "fixture_provenance": "lidar_boreas_provenance.json",
+  "fixture_sha256": "999463f5cdbe17009bc8b38411af5f1be59640da39ab1b0e302b8a23b1236382",
+  "source_sha256": {
+    "include/apexcloud/spatial/kdtree.hpp": "93748ea56b81004c858243473d30232d56e36fd1e32cd81af21ee410d3760051",
+    "tests/test_spatial.cpp": "213f737834451abb19a03b46600967e0491a5294d45fe54a5d0bcacb629c7dc5",
+    "benchmarks/kdtree_bounds_compare.cpp": "886d5d8bfd08fec715dc561952d5391d1e3635560b2c6a69e92d626a24b2aeba",
+    "benchmarks/nanoflann_compare.cpp": "6a88f111f60160ac7c9e6af6cdac850d1335f130bfac33323bbb4a6463256422",
+    "benchmarks/report_kdtree_leaf.py": "cdba320a2594c93f5789671a97328410991d51db3b33c96761ee2b6253fe14d0",
+    "benchmarks/report_nanoflann.py": "9bcc5701275324e332997255566b1cf5e5012de1e12756263ae21a16ed3ca410",
+    "benchmarks/run_kdtree_bounds.py": "c51a47b8f6707a50022a75a5d7f6988a6b160ae17995757886656de9dc6ce9a4"
+  },
+  "binary_sha256": {
+    "work/build-release/apexcloud_kdtree_bounds_compare": "f8859cab73d001be373fbba041a21c037fd60c1d05ce565131e29c725f72b0c8",
+    "work/build-release/apexcloud_nanoflann_compare": "5ad7171b215b6b24aa15b18f88eed15aeb59c172a9c11f201c08d8e5d8027478",
+    "work/build-release/apexcloud_query_allocation_compare": "ccecd6f7ae1849c1baf90662e76a3520c64c4af89876b53794220b7d42da13e2"
+  },
+  "commands": [
+    [
+      "kdtree_bounds_synthetic.csv",
+      [
+        "work/build-release/apexcloud_kdtree_bounds_compare",
+        "--points",
+        "1000000",
+        "--queries",
+        "1000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3"
+      ]
+    ],
+    [
+      "kdtree_bounds_boreas.csv",
+      [
+        "work/build-release/apexcloud_kdtree_bounds_compare",
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "--queries",
+        "1000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3"
+      ]
+    ],
+    [
+      "kdtree_bounds_batch_boreas.csv",
+      [
+        "work/build-release/apexcloud_kdtree_bounds_compare",
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3",
+        "--radius",
+        "0"
+      ]
+    ],
+    [
+      "kdtree_bounds_batch_thin.csv",
+      [
+        "work/build-release/apexcloud_kdtree_bounds_compare",
+        "--points",
+        "1000000",
+        "--queries",
+        "10000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3",
+        "--scenario",
+        "thin",
+        "--radius",
+        "0"
+      ]
+    ],
+    [
+      "kdtree_bounds_allocations_boreas.txt",
+      [
+        "work/build-release/apexcloud_query_allocation_compare",
+        "1",
+        "1000",
+        "3",
+        "17",
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply"
+      ]
+    ],
+    [
+      "nanoflann_bounds_boreas_q10000.csv",
+      [
+        "work/build-release/apexcloud_nanoflann_compare",
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "5"
+      ]
+    ],
+    [
+      "nanoflann_bounds_synthetic.csv",
+      [
+        "work/build-release/apexcloud_nanoflann_compare",
+        "--points",
+        "1000000",
+        "--queries",
+        "1000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3"
+      ]
+    ]
+  ],
+  "exit_codes": {
+    "kdtree_bounds_synthetic.csv": 0,
+    "kdtree_bounds_boreas.csv": 0,
+    "kdtree_bounds_batch_boreas.csv": 0,
+    "kdtree_bounds_batch_thin.csv": 0,
+    "kdtree_bounds_allocations_boreas.txt": 0,
+    "nanoflann_bounds_boreas_q10000.csv": 0,
+    "nanoflann_bounds_synthetic.csv": 0
+  },
+  "finished_utc": "2026-11-29T03:57:27+00:00",
+  "status": "complete",
+  "stderr_note": "nanoflann adapter stderr holds one validation summary line per dataset; others empty"
+}
