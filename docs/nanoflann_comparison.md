@@ -5,6 +5,10 @@ built on it). This compares it with ApexCloud on the same inputs, single
 threaded, to locate where ApexCloud is and is not competitive. It is one host
 and a small set of workloads, not a general ranking.
 
+A later rerun with the root bounding-box bound is in
+[the root-bounds report](kdtree_root_bounds.md); the tables below are the
+original run.
+
 ## Setup
 
 - nanoflann **2.0.2** (`79c9a8ad8b80bf32add3be4529a5bda250fd276b`, BSD-2-Clause),

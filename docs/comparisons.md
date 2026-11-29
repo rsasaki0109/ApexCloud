@@ -2,7 +2,18 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: nanoflann 2.0.2 exact-search comparison
+## Current: root bounding-box bound
+
+KD queries now start from the query's distance to the box of all points. This
+helps axes that the tree never splits. Same-binary before/after against `30bf5d4`
+with exact output checks: million-point thin cloud nearest/k1/k10/k17 improve
+1.31–2.27× in 1K- and 10K-query runs. Boreas, volume and duplicate queries are
+unchanged within variation, and construction measures 1–3.5% slower. Against
+nanoflann 2.0.2, thin small-k moved from about 2× slower to within about 10%.
+Construction, k64, radius and duplicate-heavy queries still favor nanoflann.
+[Report](kdtree_root_bounds.md).
+
+## Earlier: nanoflann 2.0.2 exact-search comparison
 
 Same host and inputs as the cell-bound section below, single thread, double
 coordinates, bit-identical distances checked for every query (exhaustive oracle
