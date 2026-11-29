@@ -93,5 +93,21 @@ int main(){
  PointCloud<double> extreme(2);extreme.points<<1e308,1.5e308,0,0,0,0;
  check(uniform_sampling(extreme,1e308).size()==1&&uniform_sampling(extreme,1e308).points(0,0)==1.5e308);
  PointCloud<float> f(2);f.points<<0,1,0,0,0,0;check(voxel_downsample(f,2).size()==1);
+ // voxel_key's double fast path must equal the long-double reference floor on
+ // exact multiples, their neighbours, negatives, inexact leaves and huge values.
+ {
+  auto reference=[](double x,double leaf){return static_cast<std::int64_t>(std::floor(static_cast<long double>(x)/static_cast<long double>(leaf)));};
+  std::mt19937_64 key_rng(99);std::uniform_int_distribution<int> step(-4000,4000);
+  for(double leaf:{0.5,0.1,0.3,1.0/3.0,2.0,1e-7,7.25,1e5}){
+   std::vector<double> xs{0.0,-0.0};
+   for(int i=0;i<2000;++i){const double base=step(key_rng)*leaf;xs.push_back(base);xs.push_back(std::nextafter(base,1e300));xs.push_back(std::nextafter(base,-1e300));}
+   for(double big:{0x1p51,0x1p52,0x1p53,0x1p60})for(double sign:{1.0,-1.0}){const double x=sign*big*leaf;xs.push_back(x);xs.push_back(std::nextafter(x,0.0));xs.push_back(std::nextafter(x,1e300*sign));}
+   for(double x:xs){
+    const Eigen::Vector3d p(x,-x,x*0.5);
+    const auto key=apexcloud::detail::voxel_key(p,leaf);
+    if(key[0]!=reference(x,leaf)||key[1]!=reference(-x,leaf)||key[2]!=reference(x*0.5,leaf))throw std::runtime_error("voxel_key fast path mismatch");
+   }
+  }
+ }
  std::cout<<"filter tests passed\n";
 }
