@@ -218,3 +218,14 @@ duplicate and threaded cases. The existing extreme-scale tests exercise the
 plain-kNN fallback. A validation run on the cropped Aeva cloud found that
 nanoflann's radius search is exclusive; the adapter now requests an inclusive
 radius. All recorded commands exited 0 with full-output equality checks.
+
+## Threaded construction, plain nearest and k64 follow-up
+
+All 12 suites pass in Release, ASan/UBSan, TSan, Clang
+`-march=native -ffp-contract=fast`, GCC `-march=native` FMA and Eigen 5.0.0. A
+new block runs block-partition median selection on 110,000-point clouds with a
+dominant value, sorted and reverse-sorted input, six distinct points and mixed
+2⁻⁶⁰⁰/2⁵⁰⁰ scales. It uses 1 and 4 threads and both split rules, and checks
+`nearest` and k40 against the exhaustive oracle. The before/after runner exited 0
+for every job, after its own thread-equivalence, nanoflann/oracle and GICP
+accuracy checks. [Report](kdtree_gap_followup.md).

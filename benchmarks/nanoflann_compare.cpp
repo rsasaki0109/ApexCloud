@@ -6,7 +6,8 @@
 // into its tree snapshot; nanoflann indexes the caller's storage in place, so a
 // separate nanoflann "snapshot" build row also copies the matrix first. Both
 // evaluate squared distances as sum += (q_d - p_d)^2 over x, y, z in double, so
-// returned distances must be bit-identical. nanoflann does not define an order
+// returned distances must be bit-identical. ApexCloud is timed with the default
+// median split and with KDTreeSplitRule::midpoint. nanoflann does not define an order
 // among equal distances; ApexCloud orders ties by original index.
 #include <apexcloud/spatial/kdtree.hpp>
 #include <apexcloud/io/io.hpp>
@@ -151,9 +152,9 @@ void compare(const std::string& ds,const Cloud& c,std::size_t queries,const std:
 void run(const std::string& ds,const Cloud& c,const Options& o){
   require(c.size()<std::numeric_limits<std::uint32_t>::max(),"nanoflann adapter uses 32-bit indices");
   const auto q=probes(c,o.queries);const Matrix& m=c.points;
-  apexcloud::KDTree<double> apex(c);Nano nano10(m,10,false),nano16(m,16,false);
+  apexcloud::KDTree<double> apex(c),mid(c,16,1,apexcloud::KDTreeSplitRule::midpoint);Nano nano10(m,10,false),nano16(m,16,false);
   const std::size_t oracle_count=c.size()*q.size()<=4000000000ULL?q.size():std::min<std::size_t>(q.size(),64);
-  validate(c,q,apex,nano10,o.radius,oracle_count);validate(c,q,apex,nano16,o.radius,0);
+  validate(c,q,apex,nano10,o.radius,oracle_count);validate(c,q,apex,nano16,o.radius,0);validate(c,q,mid,nano16,o.radius,0);
   std::cerr<<ds<<": validated "<<q.size()<<" queries, exhaustive oracle for "<<oracle_count<<'\n';
   // Construction includes allocation (and, for snapshots, the coordinate copy)
   // but excludes destruction: the previous object is released before timing.
@@ -161,6 +162,7 @@ void run(const std::string& ds,const Cloud& c,const Options& o){
   std::unique_ptr<apexcloud::KDTree<double>> ab;std::unique_ptr<Nano> nb;
   std::vector<Build> builds{
     {"apexcloud_snapshot",16,[&]{ab=std::make_unique<apexcloud::KDTree<double>>(c);return std::uint64_t(ab->size());},[&]{ab.reset();}},
+    {"apexcloud_midpoint_snapshot",16,[&]{ab=std::make_unique<apexcloud::KDTree<double>>(c,16,1,apexcloud::KDTreeSplitRule::midpoint);return std::uint64_t(ab->size());},[&]{ab.reset();}},
     {"nanoflann_inplace",10,[&]{nb=std::make_unique<Nano>(m,10,false);return std::uint64_t(nb->tree->size_);},[&]{nb.reset();}},
     {"nanoflann_inplace",16,[&]{nb=std::make_unique<Nano>(m,16,false);return std::uint64_t(nb->tree->size_);},[&]{nb.reset();}},
     {"nanoflann_snapshot",10,[&]{nb=std::make_unique<Nano>(m,10,true);return std::uint64_t(nb->tree->size_);},[&]{nb.reset();}},
@@ -175,11 +177,13 @@ void run(const std::string& ds,const Cloud& c,const Options& o){
   std::vector<std::uint32_t> ids(64);std::vector<double> dists(64);std::vector<nanoflann::ResultItem<std::uint32_t,double>> matches;
   compare(ds,c,q.size(),"nearest",o.repeats,{
     {"apexcloud",16,[&]{return apex_nearest(apex,q);}},
+    {"apexcloud_midpoint",16,[&]{return apex_nearest(mid,q);}},
     {"nanoflann",10,[&]{return nano_knn(nano10,q,1,ids,dists);}},
     {"nanoflann",16,[&]{return nano_knn(nano16,q,1,ids,dists);}}},true);
   for(std::size_t k:{1,10,17,64})
     compare(ds,c,q.size(),"knn"+std::to_string(k),o.repeats,{
       {"apexcloud",16,[&,k]{return apex_knn(apex,q,w,k);}},
+      {"apexcloud_midpoint",16,[&,k]{return apex_knn(mid,q,w,k);}},
       {"nanoflann",10,[&,k]{return nano_knn(nano10,q,k,ids,dists);}},
       {"nanoflann",16,[&,k]{return nano_knn(nano16,q,k,ids,dists);}}},true);
   std::ostringstream radius_name;radius_name<<"radius_"<<o.radius;
@@ -187,6 +191,7 @@ void run(const std::string& ds,const Cloud& c,const Options& o){
   // with a QueryWorkspace, nanoflann radiusSearch with a reused vector.
   compare(ds,c,q.size(),radius_name.str(),o.repeats,{
     {"apexcloud",16,[&]{return apex_radius(apex,q,o.radius,w);}},
+    {"apexcloud_midpoint",16,[&]{return apex_radius(mid,q,o.radius,w);}},
     {"nanoflann",10,[&]{return nano_radius(nano10,q,o.radius,matches);}},
     {"nanoflann",16,[&]{return nano_radius(nano16,q,o.radius,matches);}}},true);
 }
