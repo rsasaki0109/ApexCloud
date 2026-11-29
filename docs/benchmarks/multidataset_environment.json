@@ -1,0 +1,170 @@
+{
+  "started_utc": "2026-11-29T07:30:39+00:00",
+  "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "flags": "CMake Release -O3 -DNDEBUG -std=gnu++20; no fast-math or architecture flags",
+  "eigen": "3.4.0 (distribution libeigen3-dev)",
+  "os": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Processor @ 2.30GHz\nCPU family:                              6\nModel:                                   173\nThread(s) per core:                      1\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                1\nBogoMIPS:                                4600.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid bus_lock_detect cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               256 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                504 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "threads": 1,
+  "host": "shared cloud VM; no affinity; dynamic frequency; commands sequential after builds; no hardware performance counters collected",
+  "pcl": "1.14.0; template kernels PCL_NO_PRECOMPILE=1, distribution supporting libraries",
+  "small_gicp_commit": "fa0cfc983417c044b6036f71dfa448038bb9c820",
+  "fixture_provenance": [
+    "lidar_winter_provenance.json",
+    "lidar_aeva_provenance.json"
+  ],
+  "fixture_sha256": {
+    "winter": "0d301d2f3d06ec2bceaa162a6ea28fc9067f0867ed0296b64ba47e91f9850480",
+    "aeva": "fd0f8de0c333fe26a8fa3300c56fb7432144520f861ae8d92b8db20324d4baf9"
+  },
+  "nanoflann_commit": "79c9a8ad8b80bf32add3be4529a5bda250fd276b",
+  "source_sha256": {
+    "include/apexcloud/spatial/kdtree.hpp": "c1da71ebaa90c69ed6d7d6554e89d710ed906253fdb053e9852c880ec3caa42a",
+    "include/apexcloud/filters/filters.hpp": "07d74c708532e96b90ee4246173288e30edcdebf4471821e75a2f15fdeee1fbd",
+    "benchmarks/lidar_compare.cpp": "952315bdfbefc30ad142535d002267b68f9737d3adf8308f8bdd467955b09ee9",
+    "benchmarks/nanoflann_compare.cpp": "40723988b69173b9f26614af4a8920717d79aacc7a8db6d13015be8949ee94aa",
+    "benchmarks/voxel_radix_compare.cpp": "09515f018a5f760be779245ac0e5dcf1386073e3f9d748ed1a3ac2e14460ed05",
+    "benchmarks/kdtree_ties_compare.cpp": "f2abd0e3ef5d32d6c64f2554f378b5dc421e520b6ab0ba82336537e8f3802754",
+    "benchmarks/fetch_lidar_sample.py": "359cdbc75b2b7e5cf81dd54545841e0aec6d15c30abe0cf79cc265b472884f34",
+    "benchmarks/run_multidataset.py": "11ccd71b23faa5eca6338d8ac18589683987b156d2b1d6d1c4b2fbdb98abe17a"
+  },
+  "binary_sha256": {
+    "work/build-pcl/apexcloud_lidar_compare": "3c81c035982a6f7aa612971f2aa8f78ca230254b919ec3d16bf945c2f7e59b27",
+    "work/build-release/apexcloud_nanoflann_compare": "b7e45eb6f65e4b7707339de35ef474c71d602dbee70c50e0781cf662e043b74f",
+    "work/build-release/apexcloud_voxel_radix_compare": "5f069f3110eb32399619089d3c878acb83c27606b33338f9d1f87f003ac55832",
+    "work/build-release/apexcloud_kdtree_ties_compare": "98d83661fe787f42490ea61df999c3338ff568d8f99345dcf2a219f236fe4664"
+  },
+  "commands": [
+    [
+      "multi_winter_lidar_q256.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_winter_scan.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "multi_winter_lidar_q10000.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_winter_scan.ply",
+        "7",
+        "10000"
+      ]
+    ],
+    [
+      "multi_winter_nanoflann.csv",
+      [
+        "work/build-release/apexcloud_nanoflann_compare",
+        "--input",
+        "work/datasets/boreas/boreas_winter_scan.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "5"
+      ]
+    ],
+    [
+      "multi_winter_voxel.csv",
+      [
+        "work/build-release/apexcloud_voxel_radix_compare",
+        "--input",
+        "work/datasets/boreas/boreas_winter_scan.ply",
+        "--leaf",
+        "0.5",
+        "--repeats",
+        "11"
+      ]
+    ],
+    [
+      "multi_winter_kdtree.csv",
+      [
+        "work/build-release/apexcloud_kdtree_ties_compare",
+        "--input",
+        "work/datasets/boreas/boreas_winter_scan.ply",
+        "--queries",
+        "1000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3"
+      ]
+    ],
+    [
+      "multi_aeva_lidar_q256.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_aeva_scan.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "multi_aeva_lidar_q10000.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/boreas/boreas_aeva_scan.ply",
+        "7",
+        "10000"
+      ]
+    ],
+    [
+      "multi_aeva_nanoflann.csv",
+      [
+        "work/build-release/apexcloud_nanoflann_compare",
+        "--input",
+        "work/datasets/boreas/boreas_aeva_scan.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "5"
+      ]
+    ],
+    [
+      "multi_aeva_voxel.csv",
+      [
+        "work/build-release/apexcloud_voxel_radix_compare",
+        "--input",
+        "work/datasets/boreas/boreas_aeva_scan.ply",
+        "--leaf",
+        "0.5",
+        "--repeats",
+        "11"
+      ]
+    ],
+    [
+      "multi_aeva_kdtree.csv",
+      [
+        "work/build-release/apexcloud_kdtree_ties_compare",
+        "--input",
+        "work/datasets/boreas/boreas_aeva_scan.ply",
+        "--queries",
+        "1000",
+        "--repeats",
+        "7",
+        "--build-repeats",
+        "3"
+      ]
+    ]
+  ],
+  "exit_codes": {
+    "multi_winter_lidar_q256.csv": 0,
+    "multi_winter_lidar_q10000.csv": 0,
+    "multi_winter_nanoflann.csv": 0,
+    "multi_winter_voxel.csv": 0,
+    "multi_winter_kdtree.csv": 0,
+    "multi_aeva_lidar_q256.csv": 0,
+    "multi_aeva_lidar_q10000.csv": 0,
+    "multi_aeva_nanoflann.csv": 0,
+    "multi_aeva_voxel.csv": 0,
+    "multi_aeva_kdtree.csv": 0
+  },
+  "stderr_note": "nanoflann adapter stderr holds one validation line; others empty",
+  "finished_utc": "2026-11-29T07:34:49+00:00",
+  "status": "complete"
+}

@@ -198,3 +198,14 @@ lambda; it is now declared at function scope. New tests check `voxel_key`
 against an independent long-double floor at leaf multiples and neighbours. Every
 same-binary output matched `115e81b` exactly, and the external adapter's
 centroid oracle passed in all three runs.
+
+## Threads, additional scans and GICP
+
+All 12 suites pass in Release (Eigen 3.4.0), ASan/UBSan, TSan, Eigen 5.0.0,
+GCC and Clang `-march=native -ffp-contract=fast`, and the PCL/small_gicp build.
+New tests cover threaded construction and batches (identical to serial), voxel
+centroids of identical far-field points on cell boundaries, and GICP (accuracy,
+thread determinism, warm start, invalid inputs). The Aeva fixture exposed the
+voxel rounding bug fixed in `69f76cc`. The multi-dataset, thread and GICP
+recorded runs exited 0. Competitor voxel outputs that fail the oracle are
+recorded as unverified rows without timing.

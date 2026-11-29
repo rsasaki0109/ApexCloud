@@ -2,6 +2,21 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
+## Current: additional scans and GICP
+
+Repeating the comparisons on a snowy Velodyne scan and an Aeva FMCW scan
+(nearly half of its points are returns beyond 1 km) gave mixed results:
+- **Winter:** the Velodyne picture largely holds.
+- **Aeva:** PCL k10 is about 20% faster and nanoflann kNN 1.2–1.7× faster than
+  ApexCloud. On the other hand, small_gicp and PCL voxel outputs fail the
+  centroid oracle, while ApexCloud passes.
+- **Voxel bug:** the Aeva scan exposed a pre-existing ApexCloud voxel-centroid
+  rounding bug, which is now fixed. [Report](multidataset_evaluation.md).
+
+New plane-to-plane GICP recovers the same poses as small_gicp GICP (identical to
+about 1e-12 on two scans). It is 1.18–1.22× slower single-threaded on real scans
+and 2.2–3.0× faster than that with four threads. [Report](gicp.md).
+
 ## Current: threaded KD construction and batch queries
 
 `KDTree(cloud, leaf, threads)` and threaded `batch_knn`/`batch_radius` give
