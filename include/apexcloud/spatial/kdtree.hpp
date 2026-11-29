@@ -184,28 +184,18 @@ template <typename Scalar = float> class KDTree {
     if(left_internal){record_box(records,first,mid,left_box,left_box+3);left_ties=left_box[3+axis]==split;}
     else{double high=records[first].p[axis];for(auto pos=first+1;pos<mid;++pos)high=std::max(high,records[pos].p[axis]);left_ties=high==split;}
     if(left_ties){
-      std::size_t equal_left=0,equal_right=0;
-      for(auto pos=first;pos<mid;++pos)equal_left+=records[pos].p[axis]==split;
-      for(auto pos=mid+1;pos<last;++pos)equal_right+=records[pos].p[axis]==split;
-      // Gather the equal run [lo, hi) around mid.
-      std::partition(records.begin()+first,records.begin()+mid,[axis,split](const BuildRecord& r){return r.p[axis]<split;});
-      std::partition(records.begin()+mid,records.begin()+last,[axis,split](const BuildRecord& r){return r.p[axis]==split;});
-      const auto lo=mid-equal_left,hi=mid+1+equal_right;
-      // Put the whole run on one side when both sides keep at least a quarter
-      // of the points, so copies of one coordinate stay together. Otherwise
-      // split the run by original index at the median.
-      const auto quarter=(last-first)/4;
-      auto balanced=[&](std::size_t b){return b>first&&b<last&&b-first>=quarter&&last-b>=quarter;};
-      const bool use_lo=balanced(lo),use_hi=balanced(hi);
-      if(use_lo&&(!use_hi||mid-lo<=hi-mid))boundary=lo;
-      else if(use_hi)boundary=hi;
-      else std::nth_element(records.begin()+lo,records.begin()+mid,records.begin()+hi,
-        [](const BuildRecord& a,const BuildRecord& b){return a.index<b.index;});
+      // One partition of the left half finds where the equal run starts. Move
+      // the boundary there (all copies of the median value go right) when the
+      // left side keeps at least a quarter of the points; otherwise keep the
+      // median. Either split is valid, since search never relies on tie layout.
+      const auto lo=static_cast<std::size_t>(std::partition(records.begin()+first,records.begin()+mid,
+        [axis,split](const BuildRecord& r){return r.p[axis]<split;})-records.begin());
+      if(lo>first&&lo-first>=(last-first)/4)boundary=lo;
     }
     // Left values are <= split and right values are >= split for every choice.
     nodes_[id].axis=axis;nodes_[id].split=split;
-    // Tie handling may change the left membership; then the child recomputes.
-    build(records,first,boundary,left_internal&&!left_ties?left_box:nullptr);
+    // A moved boundary changes the left membership; then the child recomputes.
+    build(records,first,boundary,left_internal&&boundary==mid?left_box:nullptr);
     const auto right=build(records,boundary,last);nodes_[id].right=right;
     return id;
   }
