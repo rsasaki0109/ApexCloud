@@ -322,5 +322,31 @@ int main(){
    }
   }
  }
+ // Threaded construction and batch queries: identical results for any thread
+ // count, on clouds large enough to take the parallel construction path.
+ {
+  PointCloud<double> big(90000);std::uniform_real_distribution<double> wide(-50,50);
+  for(std::size_t i=0;i<big.size();++i){
+   if(i%7==0)big.points.col(i)=Eigen::Vector3d(std::floor(wide(rng)),std::floor(wide(rng)),0);  // ties
+   else big.points.col(i)=Eigen::Vector3d(wide(rng),wide(rng),wide(rng)*0.1);
+  }
+  KDTree serial(big,16,1);
+  Eigen::Matrix<double,3,Eigen::Dynamic> queries(3,300);
+  for(Eigen::Index i=0;i<queries.cols();++i)queries.col(i)=i%3==0?big.points.col(i*101).eval():Eigen::Vector3d(wide(rng),wide(rng),wide(rng)*0.1);
+  const auto serial_knn=serial.batch_knn(queries,24,1);const auto serial_radius=serial.batch_radius(queries,2.0,1);
+  auto same_hits=[](const std::vector<Neighbor>& a,const std::vector<Neighbor>& b){
+   check(a.size()==b.size());for(std::size_t i=0;i<a.size();++i)check(a[i].index==b[i].index&&a[i].squared_distance==b[i].squared_distance);};
+  for(std::size_t threads:{std::size_t(2),std::size_t(3),std::size_t(4),std::size_t(0)}){
+   KDTree threaded(big,16,threads);
+   const auto knn_hits=threaded.batch_knn(queries,24,threads);const auto radius_hits=threaded.batch_radius(queries,2.0,threads);
+   check(knn_hits.size()==serial_knn.size()&&radius_hits.size()==serial_radius.size());
+   for(std::size_t i=0;i<knn_hits.size();++i){same_hits(knn_hits[i],serial_knn[i]);same_hits(radius_hits[i],serial_radius[i]);}
+   for(Eigen::Index i=0;i<queries.cols();i+=17)check(threaded.nearest(queries.col(i))->index==serial.nearest(queries.col(i))->index);
+  }
+  Eigen::Matrix<double,3,Eigen::Dynamic> bad=queries;bad(1,150)=std::numeric_limits<double>::quiet_NaN();
+  invalid([&]{serial.batch_knn(bad,3,4);});invalid([&]{serial.batch_radius(bad,1.0,4);});
+  check(serial.batch_knn(Eigen::Matrix<double,3,Eigen::Dynamic>(3,0),3,4).empty());
+  invalid([&]{KDTree bad_leaf(big,0,4);});
+ }
  std::cout<<"spatial tests passed\n";
 }
