@@ -209,3 +209,12 @@ thread determinism, warm start, invalid inputs). The Aeva fixture exposed the
 voxel rounding bug fixed in `69f76cc`. The multi-dataset, thread and GICP
 recorded runs exited 0. Competitor voxel outputs that fail the oracle are
 recorded as unverified rows without timing.
+
+## Split rule and plain kNN follow-up
+
+All 12 suites pass in all seven configurations. New tests run the midpoint split
+rule against the oracle on far outliers, exponential spacing, and quantized,
+duplicate and threaded cases. The existing extreme-scale tests exercise the
+plain-kNN fallback. A validation run on the cropped Aeva cloud found that
+nanoflann's radius search is exclusive; the adapter now requests an inclusive
+radius. All recorded commands exited 0 with full-output equality checks.

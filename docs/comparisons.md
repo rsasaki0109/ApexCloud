@@ -14,8 +14,12 @@ Repeating the comparisons on a snowy Velodyne scan and an Aeva FMCW scan
   rounding bug, which is now fixed. [Report](multidataset_evaluation.md).
 
 New plane-to-plane GICP recovers the same poses as small_gicp GICP (identical to
-about 1e-12 on two scans). It is 1.18–1.22× slower single-threaded on real scans
-and 2.2–3.0× faster than that with four threads. [Report](gicp.md).
+about 1e-12 on two scans). After a plain-double kNN fast path (kNN 1.04–1.31×
+faster), it is 1.11× slower single-threaded on the autumn and winter scans
+(1.22× on Aeva), and 1.3–1.6× faster on the synthetic scene. With four threads
+it is 2.2–3.0× faster than its own single-thread time. An opt-in midpoint KD
+split rule speeds up the Aeva scan by 1.10–1.34×. [GICP report](gicp.md),
+[split rules](kdtree_split_rules.md).
 
 ## Current: threaded KD construction and batch queries
 
