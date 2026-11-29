@@ -103,3 +103,77 @@ Findings:
 Evidence: [autumn](benchmarks/gicp_first.csv), [winter](benchmarks/gicp_winter.csv),
 [Aeva](benchmarks/gicp_aeva.csv) and [environment](benchmarks/gicp_environment.json).
 Reproduce with `python3 benchmarks/run_gicp.py --work work --output results`.
+
+
+## Follow-up: plain kNN fast path
+
+Phase timing on the Boreas fixture showed the k = 20 covariance searches taking
+120–160 ms of a roughly 270 ms run. small_gicp's own k = 20 searches were
+1.3–1.5× faster on the same clouds. Insertion comparisons on the scaled
+`{value, exponent}` type dominated the kNN profile. kNN for k ≤ 64 now first runs
+with plain `{index, double}` candidates ordered by (distance, index), written
+straight into the workspace results. The first non-ordinary distance falls back
+to the exact scaled search, so results are unchanged.
+
+Two other attempts were measured and not kept:
+- Querying in tree leaf order: only 3% faster.
+- Eigen's closed-form 3×3 eigensolver: no reliable gain, and it carries an
+  accuracy risk for near-degenerate covariances.
+
+Same-binary harness against `4b2aba8` (`benchmarks/kdtree_plainknn_compare.cpp`,
+full-output equality for every query), selected rows:
+
+| Dataset | Queries | Operation | `4b2aba8` ms | Current ms | Ratio | Ranges |
+|---|---:|---|---:|---:|---:|---|
+| volume | 1000 | build | 191.491 | 192.372 | 0.995× | 190.20–194.90 / 189.97–194.18 |
+| volume | 1000 | nearest | 0.518 | 0.527 | 0.982× | 0.45–1.23 / 0.45–0.82 |
+| volume | 1000 | knn1 | 0.498 | 0.440 | 1.132× | 0.43–0.55 / 0.37–0.49 |
+| volume | 1000 | knn10 | 2.744 | 2.368 | 1.159× | 2.36–3.32 / 2.25–3.03 |
+| volume | 1000 | knn17 | 4.503 | 3.430 | 1.313× | 3.81–5.12 / 3.02–4.95 |
+| volume | 1000 | knn64 | 13.649 | 11.919 | 1.145× | 12.44–13.93 / 11.72–12.48 |
+| thin | 1000 | build | 140.891 | 141.446 | 0.996× | 139.09–141.86 / 139.99–142.43 |
+| thin | 1000 | nearest | 0.679 | 0.698 | 0.974× | 0.61–1.57 / 0.65–1.23 |
+| thin | 1000 | knn1 | 0.652 | 0.628 | 1.038× | 0.59–0.70 / 0.58–0.64 |
+| thin | 1000 | knn10 | 1.376 | 1.246 | 1.105× | 1.29–1.69 / 1.17–1.44 |
+| thin | 1000 | knn17 | 1.762 | 1.567 | 1.125× | 1.73–1.86 / 1.49–1.67 |
+| thin | 1000 | knn64 | 7.362 | 6.588 | 1.118× | 6.76–7.60 / 6.00–6.93 |
+| duplicates | 1000 | build | 165.178 | 163.426 | 1.011× | 164.90–167.10 / 161.14–166.20 |
+| duplicates | 1000 | nearest | 0.239 | 0.243 | 0.983× | 0.22–0.26 / 0.23–0.28 |
+| duplicates | 1000 | knn1 | 0.260 | 0.217 | 1.196× | 0.24–0.27 / 0.20–0.22 |
+| duplicates | 1000 | knn10 | 0.385 | 0.319 | 1.207× | 0.38–0.40 / 0.30–0.35 |
+| duplicates | 1000 | knn17 | 0.537 | 0.444 | 1.210× | 0.49–0.77 / 0.39–0.55 |
+| duplicates | 1000 | knn64 | 1.810 | 1.502 | 1.206× | 1.71–2.21 / 1.37–1.86 |
+| Boreas autumn | 10000 | build | 30.362 | 30.274 | 1.003× | 30.32–30.89 / 30.09–31.69 |
+| Boreas autumn | 10000 | nearest | 8.422 | 8.132 | 1.036× | 7.40–9.22 / 7.57–10.12 |
+| Boreas autumn | 10000 | knn1 | 7.542 | 7.264 | 1.038× | 7.01–8.71 / 6.51–8.04 |
+| Boreas autumn | 10000 | knn10 | 23.037 | 20.808 | 1.107× | 18.71–26.12 / 16.10–23.39 |
+| Boreas autumn | 10000 | knn17 | 26.237 | 27.151 | 0.966× | 23.73–33.85 / 21.69–30.04 |
+| Boreas autumn | 10000 | knn64 | 84.627 | 75.323 | 1.124× | 82.09–112.43 / 73.41–88.30 |
+| Boreas Aeva | 10000 | build | 14.899 | 14.981 | 0.995× | 14.87–15.22 / 14.97–15.26 |
+| Boreas Aeva | 10000 | nearest | 6.484 | 6.402 | 1.013× | 5.50–7.75 / 5.73–8.17 |
+| Boreas Aeva | 10000 | knn1 | 5.985 | 5.358 | 1.117× | 5.13–6.25 / 5.01–6.49 |
+| Boreas Aeva | 10000 | knn10 | 21.563 | 18.407 | 1.171× | 19.97–23.63 / 16.73–20.16 |
+| Boreas Aeva | 10000 | knn17 | 25.117 | 22.200 | 1.131× | 24.44–25.63 / 21.27–28.12 |
+| Boreas Aeva | 10000 | knn64 | 87.420 | 78.928 | 1.108× | 86.10–97.19 / 77.04–88.34 |
+
+kNN improves 1.04–1.31× across datasets and k (Boreas k17 0.97× with overlapping
+ranges). Construction, nearest and radius rows are unchanged within variation.
+
+GICP rerun with the same harness and settings as above:
+
+| Fixture | ApexCloud 1 thread ms | small_gicp 1 thread ms | ApexCloud / small_gicp | ApexCloud 4 threads ms | Iterations (ApexCloud / small_gicp) |
+|---|---:|---:|---:|---:|---|
+| synthetic (run with autumn) | 382.6 | 587.6 | 0.651× | 148.5 | 6 / 13 |
+| autumn | 295.8 | 264.9 | 1.116× | 115.1 | 10 / 10 |
+| synthetic (run with winter) | 380.1 | 498.5 | 0.763× | 151.8 | 6 / 13 |
+| winter | 273.4 | 246.7 | 1.108× | 109.4 | 12 / 12 |
+| synthetic (run with Aeva) | 371.1 | 617.5 | 0.601× | 140.7 | 6 / 13 |
+| Aeva | 2920.7 | 2400.6 | 1.217× | 1183.7 | 64 / 64 |
+
+On the real-scan fixtures, ApexCloud single-thread GICP is now 1.11× slower
+than small_gicp on the autumn and winter scans (previously 1.18–1.22×) and
+1.22× on Aeva. On the synthetic scene it is 1.3–1.6× faster, because it needs
+6 iterations against small_gicp's 13. Accuracy is unchanged and identical to
+small_gicp on the real scans. Evidence: `plainknn_*`, `gicp_v2_*` and
+[environment](benchmarks/gicp_v2_environment.json); reproduce with
+`python3 benchmarks/run_gicp_v2.py --work work --output results`.
