@@ -256,8 +256,10 @@ int main(){
   for(std::size_t leaf:{std::size_t(1),std::size_t(4),std::size_t(16),std::size_t(64)}){
    KDTree copy_tree(copies,leaf);
    for(const auto& q:probes_c){
+    // The oracle uses the library metric, so contraction settings cannot make
+    // it disagree with the tree by an ulp.
     std::vector<Neighbor> oracle;
-    for(std::size_t i=0;i<copies.size();++i){double d2=0;for(int d=0;d<3;++d){const double delta=copies.points(d,i)-q[d];d2+=delta*delta;}oracle.push_back({i,d2});}
+    for(std::size_t i=0;i<copies.size();++i)oracle.push_back({i,double(detail::wide_squared_distance(copies.points.col(i),q))});
     std::sort(oracle.begin(),oracle.end(),[](auto a,auto b){return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
     const auto best=copy_tree.nearest(q);check(best->index==oracle[0].index&&best->squared_distance==oracle[0].squared_distance);
     for(std::size_t k:{1,2,17,32,33,64,181,200,940,1000}){
