@@ -294,5 +294,33 @@ int main(){
   invalid([&]{tree.radius_into(original,-1,reuse);});
   invalid([&]{tree.radius_into(Eigen::Vector3d::Constant(NAN),1,reuse);});
  }
+ // Median ties on the split axis: runs placed wholly left or right, and runs
+ // too large for either side that are split by original index.
+ for(double share:{0.1,0.3,0.6,0.95}){
+  PointCloud<double> ties(800);
+  for(std::size_t i=0;i<ties.size();++i){
+   const bool tied=(i*7919)%ties.size()<static_cast<std::size_t>(share*ties.size());
+   ties.points.col(i)=Eigen::Vector3d(tied?1.5:std::floor(dist(rng)*4)/4,std::floor(dist(rng))*0.5,(i%3)*0.25);
+  }
+  for(std::size_t leaf:{std::size_t(1),std::size_t(8),std::size_t(16)}){
+   KDTree tie_tree(ties,leaf);
+   for(int trial=0;trial<10;++trial){
+    const Eigen::Vector3d q=trial<3?ties.points.col(trial*37).eval():Eigen::Vector3d(std::floor(dist(rng)*4)/4,std::floor(dist(rng))*0.5,0.25*(trial%3));
+    std::vector<Neighbor> oracle;
+    for(std::size_t i=0;i<ties.size();++i)oracle.push_back({i,double(detail::wide_squared_distance(ties.points.col(i),q))});
+    std::sort(oracle.begin(),oracle.end(),[](auto a,auto b){return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
+    check(tie_tree.nearest(q)->index==oracle[0].index);
+    for(std::size_t k:{1,9,32,33,64,100}){
+     const auto& hits=tie_tree.knn_into(q,k,workspace);
+     for(std::size_t i=0;i<hits.size();++i)check(hits[i].index==oracle[i].index&&hits[i].squared_distance==oracle[i].squared_distance);
+    }
+    for(double r:{0.,0.5,1.25}){
+     const auto& within=tie_tree.radius_into(q,r,workspace);std::size_t found=0;
+     for(const auto& h:oracle)if(h.squared_distance<=r*r){check(found<within.size()&&within[found].index==h.index);++found;}
+     check(found==within.size());
+    }
+   }
+  }
+ }
  std::cout<<"spatial tests passed\n";
 }
