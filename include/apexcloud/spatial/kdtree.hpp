@@ -2,11 +2,14 @@
 #pragma once
 
 #include <apexcloud/core/cloud.hpp>
+#include <apexcloud/parallel/parallel.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <thread>
+#include <exception>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -145,25 +148,31 @@ template <typename Scalar = float> class KDTree {
     }
   }
   // `box`, when given, is the precomputed {lower[3], upper[3]} of the range.
-  std::ptrdiff_t build(std::vector<BuildRecord>& records,std::size_t first,std::size_t last,const double* box=nullptr) {
+  // Nodes are appended to `nodes` in preorder. With spawn_depth > 0 the two
+  // subtrees of a large node are built concurrently into separate arrays and
+  // spliced afterwards; record ranges are disjoint and each range is processed
+  // exactly as in a serial build, so the tree is identical for any thread count.
+  static constexpr std::size_t kParallelBuildMin=32768;
+  std::ptrdiff_t build(std::vector<BuildRecord>& records,std::size_t first,std::size_t last,const double* box,
+                       std::vector<Node>& nodes,bool root,unsigned spawn_depth) {
     if(first==last)return -1;
-    const auto id=static_cast<std::ptrdiff_t>(nodes_.size());
-    nodes_.push_back({first,last});
+    const auto id=static_cast<std::ptrdiff_t>(nodes.size());
+    nodes.push_back({first,last});
     const bool leaf=last-first<=leaf_size_;
     // Every internal node needs its box for axis selection; the root's box is
     // also the search's initial bound, so a root leaf computes it as well.
-    if(leaf&&id!=0)return id;
+    if(leaf&&!root)return id;
     double lower[3],upper[3];
     if(box){for(int d=0;d<3;++d){lower[d]=box[d];upper[d]=box[3+d];}}
     else record_box(records,first,last,lower,upper);
-    if(id==0){lower_=Eigen::Vector3d(lower[0],lower[1],lower[2]);upper_=Eigen::Vector3d(upper[0],upper[1],upper[2]);}
+    if(root){lower_=Eigen::Vector3d(lower[0],lower[1],lower[2]);upper_=Eigen::Vector3d(upper[0],upper[1],upper[2]);}
     if(leaf)return id;
     // Identical coordinates (== on every axis, so +0/-0 give equal distances):
     // one leaf ordered by original index. Every point has the same distance, so
     // searches take points in index order and stop at the first rejection.
     if(lower[0]==upper[0]&&lower[1]==upper[1]&&lower[2]==upper[2]){
       std::sort(records.begin()+first,records.begin()+last,[](const BuildRecord& a,const BuildRecord& b){return a.index<b.index;});
-      nodes_[id].axis=kCoincidentLeaf;return id;
+      nodes[id].axis=kCoincidentLeaf;return id;
     }
     int axis=0;auto widest=detail::scaled_difference_square(upper[0],lower[0]);
     for(int d=1;d<3;++d){
@@ -193,10 +202,30 @@ template <typename Scalar = float> class KDTree {
       if(lo>first&&lo-first>=(last-first)/4)boundary=lo;
     }
     // Left values are <= split and right values are >= split for every choice.
-    nodes_[id].axis=axis;nodes_[id].split=split;
+    nodes[id].axis=axis;nodes[id].split=split;
     // A moved boundary changes the left membership; then the child recomputes.
-    build(records,first,boundary,left_internal&&boundary==mid?left_box:nullptr);
-    const auto right=build(records,boundary,last);nodes_[id].right=right;
+    const double* left_hint=left_internal&&boundary==mid?left_box:nullptr;
+    if(spawn_depth>0&&last-first>=kParallelBuildMin){
+      std::vector<Node> left_nodes,right_nodes;std::exception_ptr left_error;
+      {
+        std::jthread worker([&]{
+          try{build(records,first,boundary,left_hint,left_nodes,false,spawn_depth-1);}
+          catch(...){left_error=std::current_exception();}
+        });
+        build(records,boundary,last,nullptr,right_nodes,false,spawn_depth-1);
+      }
+      if(left_error)std::rethrow_exception(left_error);
+      auto splice=[&nodes](const std::vector<Node>& part){
+        const auto offset=static_cast<std::ptrdiff_t>(nodes.size());
+        for(auto node:part){if(node.right>=0)node.right+=offset;nodes.push_back(node);}
+        return part.empty()?std::ptrdiff_t{-1}:offset;
+      };
+      splice(left_nodes);
+      const auto right=splice(right_nodes);nodes[id].right=right;
+      return id;
+    }
+    build(records,first,boundary,left_hint,nodes,false,spawn_depth);
+    const auto right=build(records,boundary,last,nullptr,nodes,false,spawn_depth);nodes[id].right=right;
     return id;
   }
   template <typename Derived> static Eigen::Vector3d query(const Eigen::MatrixBase<Derived>& q) {
@@ -429,7 +458,9 @@ public:
   // A positive leaf size trades traversal against contiguous brute-force work.
   // Construction temporarily holds one 32-byte record per point next to the
   // final coordinates and indices.
-  explicit KDTree(const PointCloud<Scalar>& cloud,std::size_t leaf_size=16):leaf_size_(leaf_size) {
+  // `threads` (0 = hardware concurrency) builds large subtrees concurrently;
+  // the resulting tree and every query result are identical to threads = 1.
+  explicit KDTree(const PointCloud<Scalar>& cloud,std::size_t leaf_size=16,std::size_t threads=1):leaf_size_(leaf_size) {
     if(!leaf_size_)throw std::invalid_argument("KDTree leaf size must be positive");
     const auto n=static_cast<std::size_t>(cloud.points.cols());
     std::vector<BuildRecord> records(n);
@@ -440,7 +471,9 @@ public:
         throw std::invalid_argument("KDTree coordinates must be finite");
     }
     nodes_.reserve(node_count(n));
-    root_=build(records,0,n);
+    if(threads==0)threads=std::max(1u,std::thread::hardware_concurrency());
+    unsigned spawn_depth=0;while(spawn_depth<16&&(std::size_t{1}<<spawn_depth)<threads)++spawn_depth;
+    root_=build(records,0,n,nullptr,nodes_,true,spawn_depth);
     // Keep original indices separately, but make each leaf's XYZ contiguous.
     points_.resize(3,static_cast<Eigen::Index>(n));order_.resize(n);
     for(std::size_t pos=0;pos<n;++pos){
@@ -515,20 +548,38 @@ public:
   template<typename Derived> std::vector<Neighbor> radius(const Eigen::MatrixBase<Derived>&q,double r) const {
     QueryWorkspace workspace;radius_into(q,r,workspace);return std::move(workspace.results_);
   }
-  template<typename Derived> std::vector<std::vector<Neighbor>> batch_knn(const Eigen::MatrixBase<Derived>&q,std::size_t k)const {
+  // Batch queries split the columns into one contiguous chunk per thread, each
+  // with its own workspace. Results are identical for any thread count; a
+  // worker exception is rethrown after all workers join.
+  template<typename Derived> std::vector<std::vector<Neighbor>> batch_knn(const Eigen::MatrixBase<Derived>&q,std::size_t k,std::size_t threads=1)const {
     if(q.rows()!=3)throw std::invalid_argument("batch query must be 3 by N");
-    std::vector<std::vector<Neighbor>> out;out.reserve(q.cols());
-    for(Eigen::Index i=0;i<q.cols();++i)out.push_back(knn(q.col(i),k));
+    std::vector<std::vector<Neighbor>> out(static_cast<std::size_t>(q.cols()));
+    for_chunks(out.size(),threads,[&](std::size_t begin,std::size_t end){
+      QueryWorkspace workspace;
+      for(auto i=begin;i<end;++i){const auto& hits=knn_into(q.col(static_cast<Eigen::Index>(i)),k,workspace);out[i].assign(hits.begin(),hits.end());}
+    });
     return out;
   }
-  template<typename Derived> std::vector<std::vector<Neighbor>> batch_radius(const Eigen::MatrixBase<Derived>&q,double r)const {
+  template<typename Derived> std::vector<std::vector<Neighbor>> batch_radius(const Eigen::MatrixBase<Derived>&q,double r,std::size_t threads=1)const {
     if(q.rows()!=3)throw std::invalid_argument("batch query must be 3 by N");
     if(!std::isfinite(r)||r<0)throw std::invalid_argument("radius must be finite and nonnegative");
-    std::vector<std::vector<Neighbor>> out;out.reserve(q.cols());
-    for(Eigen::Index i=0;i<q.cols();++i)out.push_back(radius(q.col(i),r));
+    std::vector<std::vector<Neighbor>> out(static_cast<std::size_t>(q.cols()));
+    for_chunks(out.size(),threads,[&](std::size_t begin,std::size_t end){
+      QueryWorkspace workspace;
+      for(auto i=begin;i<end;++i){const auto& hits=radius_into(q.col(static_cast<Eigen::Index>(i)),r,workspace);out[i].assign(hits.begin(),hits.end());}
+    });
     return out;
+  }
+private:
+  template<class Function> static void for_chunks(std::size_t count,std::size_t threads,Function fn) {
+    if(threads==0)threads=std::max(1u,std::thread::hardware_concurrency());
+    threads=std::max<std::size_t>(1,std::min(threads,count));
+    parallel_for(threads,[&](std::size_t t){
+      const auto begin=count*t/threads,end=count*(t+1)/threads;fn(begin,end);
+    },threads);
   }
 };
 template<typename S> KDTree(const PointCloud<S>&)->KDTree<S>;
 template<typename S> KDTree(const PointCloud<S>&,std::size_t)->KDTree<S>;
+template<typename S> KDTree(const PointCloud<S>&,std::size_t,std::size_t)->KDTree<S>;
 } // namespace apexcloud
