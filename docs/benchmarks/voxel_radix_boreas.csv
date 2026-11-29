@@ -1,0 +1,6 @@
+# compiler=13.3.0; C++=202002; scalar=float; threads=1; warmups=1; repeats=11; statistic=median; alternating-order; exact-full-output-validation; baseline=115e81b
+dataset,points,channels,leaf,cells,baseline_ms,candidate_ms,baseline_over_candidate,baseline_min_ms,baseline_max_ms,candidate_min_ms,candidate_max_ms,checksum
+input-ply-attributes,213346,3,0.5,21806,20.259258,8.986343,2.254449669,20.016711,21.347864,8.410766,9.383329,1807743.543
+input-ply-attributes,213346,3,2,3849,17.517312,7.199889,2.432997509,17.387776,17.754566,6.95386,8.865322,318637.6558
+input-ply-xyz,213346,0,0.5,21806,17.569358,8.506736,2.065346568,16.803107,24.948111,7.998666,10.808458,59071.55642
+input-ply-xyz,213346,0,2,3849,15.278766,5.776876,2.644814602,15.073522,17.69056,5.547689,10.63566,-26671.22914
