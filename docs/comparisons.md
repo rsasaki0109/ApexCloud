@@ -2,6 +2,30 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
+## Current: nanoflann 2.0.2 exact-search comparison
+
+Same host and inputs as the cell-bound section below, single thread, double
+coordinates, bit-identical distances checked for every query (exhaustive oracle
+on all queries). Ratio is nanoflann time / ApexCloud time; above 1 means
+ApexCloud is faster. nanoflann leaf 16 shown; leaf 10 is in the
+[full report](nanoflann_comparison.md).
+
+| Workload | ApexCloud ms | nanoflann ms | Ratio |
+| :--- | ---: | ---: | ---: |
+| Boreas build (ApexCloud snapshot / nanoflann in place) | 35.946 | 27.857 | 0.775× |
+| Boreas 10K nearest | 7.157 | 7.941 | 1.110× |
+| Boreas 10K kNN10 | 17.563 | 19.551 | 1.113× |
+| Boreas 10K kNN64 | 92.148 | 75.972 | 0.824× |
+| Boreas 10K radius 0.5 m | 835.260 | 621.453 | 0.744× |
+| Thin 1M, 1K nearest | 2.401 | 1.137 | 0.474× |
+| Duplicates 1M, 1K kNN17 | 50.924 | 14.815 | 0.291× |
+
+ApexCloud is ahead for small-k kNN on Boreas and uniform data. nanoflann is
+ahead for construction, large k, radius, thin clouds and duplicate-heavy data.
+On duplicates, part of the gap is ApexCloud's guaranteed index order among equal
+distances, which nanoflann does not provide. ApexCloud is therefore not the
+fastest exact KD search overall.
+
 ## Current: cell bounds, leaf rejection and sorted small-k candidates
 
 KD search now prunes far cells by accumulated per-axis offsets, rejects leaf

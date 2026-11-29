@@ -23,7 +23,7 @@ def main():
             for row in csv.DictReader(stream):
                 if row['equivalence_verified'] != 'true':
                     raise ValueError(f'unverified sample in {path}')
-                key = (row['dataset'], row['points'], row['queries'], row['operation'])
+                key = (path.stem, row['dataset'], row['points'], row['queries'], row['operation'])
                 impl = (row['implementation'], row['leaf_size'])
                 repeat = int(row['repeat'])
                 if repeat in groups[key][impl]:
@@ -36,13 +36,13 @@ def main():
         raise ValueError('no samples')
     with args.output.open('w', newline='') as stream:
         writer = csv.writer(stream)
-        writer.writerow(['dataset', 'points', 'queries', 'operation', 'implementation', 'leaf_size',
+        writer.writerow(['run', 'dataset', 'points', 'queries', 'operation', 'implementation', 'leaf_size',
                          'repeats', 'median_ms', 'min_ms', 'max_ms', 'apexcloud_over_this'])
         for key, impls in groups.items():
             repeats = {len(v) for v in impls.values()}
             if len(repeats) != 1 or any(set(v) != set(range(len(v))) for v in impls.values()):
                 raise ValueError(f'incomplete repeats: {key}')
-            if key[3] != 'build' and len({s[1] for v in impls.values() for s in v.values()}) != 1:
+            if key[4] != 'build' and len({s[1] for v in impls.values() for s in v.values()}) != 1:
                 raise ValueError(f'checksum differs across implementations: {key}')
             apex = [v for (name, _), v in impls.items() if name.startswith('apexcloud')]
             if len(apex) != 1:
