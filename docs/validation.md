@@ -167,7 +167,12 @@ All 12 suites pass in Release (Eigen 3.4.0), ASan/UBSan, TSan, Eigen 5.0.0,
 GCC and Clang `-march=native -ffp-contract=fast`, and the PCL/small_gicp build.
 Clang fast-contract initially failed one new test: its oracle computed
 distances in its own loop and was contracted differently. The oracle now uses the
-library metric, and every library path shares one distance expression. New tests
+library metric, and every library path shares one distance expression. Remote CI
+for the intermediate commits `f7d51b3` and `ea352f4` failed the spatial suite only
+on `ubuntu-latest`, which is now an Ubuntu 26.04 image with GCC 15.2. Windows,
+macOS and the sanitizer jobs passed. That toolchain was not reproduced locally; the
+failure matches the contraction-sensitive oracle, and `9ab5b17` passes every remote
+job ([run](https://github.com/rsasaki0109/ApexCloud/actions/runs/46225126071)). New tests
 cover coincident leaves and `radius_into`. All recorded commands exited 0. Every
 same-binary query, including `radius_into`, matched `8fa9d84` exactly. The
 nanoflann adapter validated bit-identical distances and an exhaustive oracle on
