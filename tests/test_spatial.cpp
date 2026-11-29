@@ -1,5 +1,7 @@
 #include <apexcloud/spatial/kdtree.hpp>
 #include <iostream>
+#include <algorithm>
+#include <numeric>
 #include <random>
 #include <stdexcept>
 using namespace apexcloud;
@@ -94,6 +96,28 @@ int main(){
   for(int d=0;d<3;++d){const double delta=double(pair.first[d])-double(pair.second[d]);expected+=delta*delta;}
   const auto actual=detail::wide_squared_distance(pair.first,pair.second);check(double(actual)==expected);
  }
+ // Scaled fallbacks use exact power-of-two scaling: equal distances at extreme
+ // scales stay bit-identical regardless of coordinate magnitude, and opposite
+ // DBL_MAX extremes are exactly four times the one-sided square.
+ for(int exponent:{-600,-540,-515,-490,490,600}){
+  const double s=std::ldexp(1.0,exponent);
+  const auto unit=detail::wide_squared_distance(Eigen::Vector3d(0,0,s),Eigen::Vector3d::Zero().eval());
+  for(const auto& pair:std::vector<std::pair<Eigen::Vector3d,Eigen::Vector3d>>{{{5,4,3},{5,4,2}},{{0,0,1},{0,0,2}},{{3,1,5},{3,0,5}},{{-5,7,1},{-4,7,1}}}){
+   const auto d=detail::wide_squared_distance((pair.first*s).eval(),(pair.second*s).eval());check(d==unit&&!(d<unit)&&!(unit<d));
+  }
+  const auto half=detail::wide_squared_distance(Eigen::Vector3d(2.5*s,2*s,1.5*s),Eigen::Vector3d(2*s,2*s,s));
+  const auto mirrored=detail::wide_squared_distance(Eigen::Vector3d(2.5*s,2*s,1.5*s),Eigen::Vector3d(3*s,2*s,2*s));
+  check(half==mirrored&&half<unit&&detail::scaled_square(s)==unit);
+  check(detail::scaled_difference_square(5*s,4*s)==unit);
+ }
+ {
+  const double big=std::numeric_limits<double>::max();
+  const auto one_sided=detail::wide_squared_distance(Eigen::Vector3d(big,0,0),Eigen::Vector3d::Zero().eval());
+  const auto opposite=detail::wide_squared_distance(Eigen::Vector3d(big,0,0),Eigen::Vector3d(-big,0,0));
+  check(opposite.value==one_sided.value&&opposite.exponent==one_sided.exponent+2&&one_sided<opposite);
+  check(double(opposite)==std::numeric_limits<double>::infinity());
+  check(detail::wide_squared_distance(Eigen::Vector3d(big,-big,1),Eigen::Vector3d(big,-big,1)).value==0);
+ }
  // Analytic ranks remain meaningful even when public squared distances are 0/Inf.
  for(double scale:{1e-300,1e-200,1e-160,1e-155,1e-100,1.,1e100,1e150,1e153,1e160,1e200,1e300}){
   PointCloud<double> scaled(257);scaled.points.setZero();
@@ -111,6 +135,79 @@ int main(){
     }
     const auto hits=scaled_tree.radius(q,4*scale);std::size_t found=0;
     for(auto i:rank)if(displacement(i)<=4){check(found<hits.size()&&hits[found++].index==i);}check(found==hits.size());
+   }
+  }
+ }
+ // Cell-distance pruning and both kNN candidate sets (sorted k<=32, heap k>32)
+ // on exact integer lattices: duplicate positions, queries on split planes and
+ // half-integer queries equidistant from many points. Power-of-two scales keep
+ // the ranks exact and push squared distances through overflow, underflow and
+ // the boundaries where pruning falls back to scaled plane bounds.
+ {
+  std::vector<Eigen::Vector3i> lattice;
+  for(int x=0;x<6;++x)for(int y=0;y<5;++y)for(int z=0;z<4;++z)for(int copy=0;copy<3;++copy)lattice.emplace_back(x,y,z);
+  std::shuffle(lattice.begin(),lattice.end(),rng);
+  const std::vector<Eigen::Vector3d> unit_queries{{0,0,0},{2,2,2},{2.5,2,1.5},{2.5,2.5,1.5},{3,1.5,2},{-1,-1,-1},{5,4,3},{6.5,0,1.5},{2.25,1.75,0.5}};
+  for(int exponent:{0,-460,-470,-490,-515,-600,490,505,600}){
+   const double scale=std::ldexp(1.0,exponent);
+   PointCloud<double> grid(lattice.size());
+   for(std::size_t i=0;i<lattice.size();++i)grid.points.col(i)=lattice[i].cast<double>()*scale;
+   for(std::size_t leaf:{std::size_t(1),std::size_t(2),std::size_t(16)}){
+    KDTree grid_tree(grid,leaf);
+    for(const auto& unit:unit_queries){
+     const Eigen::Vector3d q=unit*scale;
+     // Unit-lattice squared distances are exact multiples of 1/16.
+     auto unit_distance=[&](std::size_t i){return (lattice[i].cast<double>()-unit).squaredNorm();};
+     std::vector<std::size_t> rank(lattice.size());std::iota(rank.begin(),rank.end(),0);
+     std::sort(rank.begin(),rank.end(),[&](auto a,auto b){return unit_distance(a)<unit_distance(b)||(unit_distance(a)==unit_distance(b)&&a<b);});
+     check(grid_tree.nearest(q)->index==rank[0]);
+     for(std::size_t k:{1,2,3,5,8,24,31,32,33,40,64,100,360,400}){
+      const auto& hits=grid_tree.knn_into(q,k,workspace);check(hits.size()==std::min(k,rank.size()));
+      for(std::size_t i=0;i<hits.size();++i){
+       check(hits[i].index==rank[i]);
+       if(exponent==0)check(hits[i].squared_distance==unit_distance(rank[i]));
+      }
+      const auto copied=grid_tree.knn(q,k);check(copied.size()==hits.size());
+      for(std::size_t i=0;i<hits.size();++i)check(copied[i].index==hits[i].index);
+     }
+     for(double r:{0.,1.,1.5,2.}){
+      const auto within=grid_tree.radius(q,r*scale);std::size_t found=0;
+      for(auto i:rank)if(unit_distance(i)<=r*r){check(found<within.size()&&within[found++].index==i);}
+      check(found==within.size());
+     }
+    }
+   }
+  }
+ }
+ // Random property check against an exhaustive oracle that uses the defined
+ // metric itself, ordered by (scaled distance, original index). Coarse random
+ // coordinates create duplicates and exact cross-split ties at every scale.
+ {
+  std::uniform_int_distribution<int> coarse(-6,6);std::uniform_real_distribution<double> fine(-1,1);
+  for(int exponent:{-530,-505,-300,0,300,512,520}){
+   const double scale=std::ldexp(1.0,exponent);
+   PointCloud<double> random_cloud(700);
+   for(std::size_t i=0;i<random_cloud.size();++i)for(int d=0;d<3;++d)
+    random_cloud.points(d,i)=(i%2?coarse(rng)*0.5:fine(rng))*scale;
+   for(std::size_t leaf:{std::size_t(1),std::size_t(16)}){
+    KDTree random_tree(random_cloud,leaf);
+    for(int trial=0;trial<12;++trial){
+     Eigen::Vector3d q;for(int d=0;d<3;++d)q[d]=(trial%3==0?coarse(rng)*0.25:fine(rng)*1.5)*scale;
+     using Scaled=detail::ScaledSquaredDistance;std::vector<std::pair<Scaled,std::size_t>> oracle;
+     for(std::size_t i=0;i<random_cloud.size();++i)oracle.push_back({detail::wide_squared_distance(random_cloud.points.col(i),q),i});
+     std::sort(oracle.begin(),oracle.end(),[](const auto&a,const auto&b){return a.first<b.first||(a.first==b.first&&a.second<b.second);});
+     check(random_tree.nearest(q)->index==oracle[0].second);
+     for(std::size_t k:{1,10,32,33,100}){
+      const auto& hits=random_tree.knn_into(q,k,workspace);check(hits.size()==k);
+      for(std::size_t i=0;i<k;++i)check(hits[i].index==oracle[i].second&&hits[i].squared_distance==double(oracle[i].first));
+     }
+     // Scaled exponents are even, so this radius is representable at every scale.
+     const auto& reference=oracle[40].first;
+     const double r=std::sqrt(reference.value)*std::ldexp(1.0,reference.exponent/2);
+     const auto r2=detail::scaled_square(r);const auto within=random_tree.radius(q,r);std::size_t found=0;
+     for(const auto&[d2,i]:oracle)if(d2<=r2){check(found<within.size()&&within[found++].index==i);}
+     check(found==within.size()&&found>0);
+    }
    }
   }
  }

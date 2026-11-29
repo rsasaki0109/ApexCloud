@@ -4,6 +4,7 @@
 #include <apexcloud/core/cloud.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -18,16 +19,12 @@ struct Neighbor {
   double squared_distance;
 };
 namespace detail {
-template <class A, class B> inline bool neighbor_less(const A& a, const B& b) {
-  return a.squared_distance < b.squared_distance ||
-         (a.squared_distance == b.squared_distance && a.index < b.index);
-}
 // Common distances use an ordinary double. Only overflow/underflow cases use
 // a binary scale, so correctness does not depend on a wider long double type.
 struct ScaledSquaredDistance {
   double value=0;
   int exponent=0;
-  explicit operator double() const { return std::ldexp(value,exponent); }
+  explicit operator double() const { return exponent==0?value:std::ldexp(value,exponent); }
   friend bool operator<(const ScaledSquaredDistance&a,const ScaledSquaredDistance&b) {
     if(a.exponent==b.exponent)return a.value<b.value;
     if(a.value==0||b.value==0)return a.value<b.value;
@@ -41,34 +38,68 @@ struct ScaledSquaredDistance {
   }
   friend bool operator<=(const ScaledSquaredDistance&a,const ScaledSquaredDistance&b) {return !(b<a);}
 };
+template <class A, class B> inline bool neighbor_less(const A& a, const B& b) {
+  return a.squared_distance < b.squared_distance ||
+         (a.squared_distance == b.squared_distance && a.index < b.index);
+}
+// Same ordering as neighbor_less for scaled candidates. Equal exponents (the
+// ordinary case) compare values directly; scaled operator< handles the rest.
+template <class A, class B> inline bool scaled_neighbor_less(const A& a, const B& b) {
+  const auto& x=a.squared_distance;const auto& y=b.squared_distance;
+  if(x.exponent==y.exponent)return x.value<y.value||(x.value==y.value&&a.index<b.index);
+  return neighbor_less(a,b);
+}
+// Squared distances are defined as sum=0; sum+=dx*dx; sum+=dy*dy; sum+=dz*dz,
+// evaluated as if the double exponent range were unbounded. When every nonzero
+// delta has magnitude at least 2^-511 (so every square is normal) and the sum
+// is finite, ordinary arithmetic is exactly that evaluation. Otherwise deltas
+// are scaled by an exact power of two, so equal and mirrored distances remain
+// bit-identical at any coordinate scale and the result is monotone in each
+// |delta|. Identical coordinates give an ordinary zero.
+inline constexpr double kMinOrdinaryDelta=0x1p-511;
+inline bool ordinary_delta(double delta) {return delta==0||std::abs(delta)>=kMinOrdinaryDelta;}
+// a-b as value*2^exponent, correctly rounded as with an unbounded exponent.
+struct ScaledDelta { double value=0; int exponent=0; };
+inline ScaledDelta scaled_delta(double a,double b) {
+  const double delta=a-b;
+  if(std::isfinite(delta))return {delta,0};
+  // Halving finite values beyond DBL_MAX/2 is exact; a subnormal partner loses
+  // at most bits far below the rounding of the huge difference.
+  return {a*0.5-b*0.5,1};
+}
+inline ScaledSquaredDistance emulated_square_sum(const ScaledDelta* deltas,int count) {
+  int top=std::numeric_limits<int>::min();
+  for(int d=0;d<count;++d)if(deltas[d].value!=0){
+    int e=0;std::frexp(deltas[d].value,&e);top=std::max(top,e+deltas[d].exponent);
+  }
+  if(top==std::numeric_limits<int>::min())return {0,0};
+  // The largest scaled delta lies in [0.5,1). Smaller terms that become
+  // subnormal are below half an ulp of the sum and cannot change its rounding.
+  double sum=0;
+  for(int d=0;d<count;++d){const double v=std::ldexp(deltas[d].value,deltas[d].exponent-top);sum+=v*v;}
+  return {sum,2*top};
+}
 inline ScaledSquaredDistance scaled_square(double value) {
   const double square=value*value;
-  if((std::isfinite(square)&&square>0)||value==0)return {square,0};
-  int exponent=0;const double mantissa=std::frexp(value,&exponent);
-  return {mantissa*mantissa,2*exponent};
+  if(square<=std::numeric_limits<double>::max()&&ordinary_delta(value))return {square,0};
+  const ScaledDelta delta{value,0};return emulated_square_sum(&delta,1);
 }
 inline ScaledSquaredDistance scaled_difference_square(double a,double b) {
   const double delta=a-b,square=delta*delta;
-  if((std::isfinite(square)&&square>0)||a==b)return {square,0};
-  const double scale=std::max(std::abs(a),std::abs(b));
-  int exponent=0;const double mantissa=std::frexp(scale,&exponent);
-  const double normalized=(a/scale-b/scale)*mantissa;
-  return {normalized*normalized,2*exponent};
+  if(square<=std::numeric_limits<double>::max()&&ordinary_delta(delta))return {square,0};
+  const auto scaled=scaled_delta(a,b);return emulated_square_sum(&scaled,1);
 }
 template <class A, class B>
 ScaledSquaredDistance wide_squared_distance(const Eigen::MatrixBase<A>& a, const Eigen::MatrixBase<B>& b) {
-  // Most queries need only an ordinary squared norm. Compute scale and exact
-  // coordinate equality only on the overflow/underflow path.
-  double sum=0;
-  for(int d=0;d<3;++d){const double av=a.derived().coeff(d),bv=b.derived().coeff(d),delta=av-bv;sum+=delta*delta;}
-  if(std::isfinite(sum)&&sum>0)return {sum,0};
-  double scale=0;bool equal=true;
-  for(int d=0;d<3;++d){const double av=a.derived().coeff(d),bv=b.derived().coeff(d);
-    equal=equal&&(av==bv);scale=std::max({scale,std::abs(av),std::abs(bv)});}
-  if(equal)return {sum,0};
-  int exponent=0;const double mantissa=std::frexp(scale,&exponent);sum=0;
-  for(int d=0;d<3;++d){const double delta=(a.derived().coeff(d)/scale-b.derived().coeff(d)/scale)*mantissa;sum+=delta*delta;}
-  return {sum,2*exponent};
+  // Most queries need only an ordinary squared norm; scaling is evaluated only
+  // outside the range where ordinary arithmetic is exact-exponent arithmetic.
+  double sum=0;bool ordinary=true;
+  for(int d=0;d<3;++d){const double av=a.derived().coeff(d),bv=b.derived().coeff(d),delta=av-bv;
+    sum+=delta*delta;ordinary=ordinary&&ordinary_delta(delta);}
+  if(ordinary&&sum<=std::numeric_limits<double>::max())return {sum,0};
+  ScaledDelta deltas[3];
+  for(int d=0;d<3;++d)deltas[d]=scaled_delta(a.derived().coeff(d),b.derived().coeff(d));
+  return emulated_square_sum(deltas,3);
 }
 }
 
@@ -119,67 +150,139 @@ template <typename Scalar = float> class KDTree {
     return out;
   }
   struct Candidate { std::size_t index; detail::ScaledSquaredDistance squared_distance; };
-  struct Worse { bool operator()(const Candidate&a,const Candidate&b) const {return detail::neighbor_less(a,b);} };
+  struct Worse { bool operator()(const Candidate&a,const Candidate&b) const {return detail::scaled_neighbor_less(a,b);} };
+  // Small k keeps an ascending array (cheap insertion and in-order extraction);
+  // larger k keeps a max heap. Both order by (scaled distance, original index).
+  static constexpr std::size_t kSortedCandidateLimit=32;
   // The replacement is better than the previous root. One downward sift
   // restores the max heap without pop_heap followed by a second upward sift.
   static void replace_worst(std::vector<Candidate>& heap,const Candidate& candidate) {
     std::size_t parent=0;
     while(parent<heap.size()/2){
       auto child=2*parent+1;
-      if(child+1<heap.size()&&detail::neighbor_less(heap[child],heap[child+1]))++child;
-      if(!detail::neighbor_less(candidate,heap[child]))break;
+      if(child+1<heap.size()&&detail::scaled_neighbor_less(heap[child],heap[child+1]))++child;
+      if(!detail::scaled_neighbor_less(candidate,heap[child]))break;
       heap[parent]=heap[child];parent=child;
     }
     heap[parent]=candidate;
   }
-  void search_knn(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Candidate>& heap) const {
-    if(id<0)return;
+  template<bool Sorted> static const Candidate& worst(const std::vector<Candidate>& set) {
+    if constexpr(Sorted)return set.back(); else return set.front();
+  }
+  // Precondition: the set is not full, or the candidate precedes its worst entry.
+  template<bool Sorted> static void insert(std::vector<Candidate>& set,std::size_t k,const Candidate& candidate) {
+    if constexpr(Sorted){
+      if(set.size()<k)set.push_back(candidate);
+      auto pos=set.size()-1;
+      while(pos>0&&detail::scaled_neighbor_less(candidate,set[pos-1])){set[pos]=set[pos-1];--pos;}
+      set[pos]=candidate;
+    }else if(set.size()<k){
+      set.push_back(candidate);std::push_heap(set.begin(),set.end(),Worse{});
+    }else replace_worst(set,candidate);
+  }
+  // Ordinary-double squared distance, in the same arithmetic and axis order as
+  // the fast path of detail::wide_squared_distance. An ordinary value is that
+  // function's exact result; other values take the scaled fallback.
+  static double plain_squared_distance(const double* p,const Eigen::Vector3d& q) {
+    const double dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
+    double sum=0;sum+=dx*dx;sum+=dy*dy;sum+=dz*dz;return sum;
+  }
+
+  // Distance of reordered point `pos`, reusing an already computed plain value
+  // whenever ordinary arithmetic is the exact-exponent evaluation.
+  detail::ScaledSquaredDistance stored_distance(std::size_t pos,const Eigen::Vector3d& q,double plain) const {
+    const double* p=points_.data()+3*pos;
+    if(plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(p[0]-q[0])&&
+       detail::ordinary_delta(p[1]-q[1])&&detail::ordinary_delta(p[2]-q[2]))return {plain,0};
+    return detail::wide_squared_distance(points_.col(static_cast<Eigen::Index>(pos)),q);
+  }
+  // Plain-double rejection threshold for an ordinary limit (exponent 0: zero or
+  // at least DBL_MIN). Plain values differ from stored ones only through
+  // subnormal squares, i.e. by a few ulps of the sum plus 2^-1073, so a plain
+  // value beyond limit*(1+2^-48) is strictly farther; for a zero limit any
+  // positive plain value has a nonzero delta. Overflowed plain values exceed
+  // every finite limit. Scaled limits return +inf: every candidate is examined.
+  static constexpr double kRejectSlack=1.0+0x1p-48;
+  static double plain_limit(const detail::ScaledSquaredDistance& d) {
+    return d.exponent==0?d.value*kRejectSlack:std::numeric_limits<double>::infinity();
+  }
+  static bool reject(double plain,double limit) {return plain>limit;}
+  // Each offset is fl(q-split) for a split plane separating q from the cell, so
+  // |offset| <= |fl(q-p)| for every point p inside (subtraction rounds
+  // monotonically). The sum of squared offsets is a lower bound up to a few
+  // roundings; shrinking it by 2^-40 keeps it below every stored distance
+  // independent of evaluation order or contraction. Tiny and huge bounds, where
+  // that relative argument does not hold, use the scaled single-plane bound.
+  static constexpr double kBoundShrink=1.0-0x1p-40,kMinBound=0x1p-900,kMaxBound=0x1p1000;
+  // True when the far cell may contain a point no farther than `limit`.
+  // Visiting on equality preserves original-index tie ordering.
+  static bool may_contain(const double* offset,const Eigen::Vector3d& q,const Node& n,const detail::ScaledSquaredDistance& limit) {
+    const double bound=offset[0]*offset[0]+offset[1]*offset[1]+offset[2]*offset[2];
+    if(bound>=kMinBound&&bound<=kMaxBound)return detail::ScaledSquaredDistance{bound*kBoundShrink,0}<=limit;
+    return detail::scaled_difference_square(q[n.axis],n.split)<=limit;
+  }
+  template<bool Sorted> void search_knn(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Candidate>& set,double* offset) const {
     const auto& n=nodes_[id];
     if(n.axis<0){
+      const double* data=points_.data();
+      double limit=set.size()<k?std::numeric_limits<double>::infinity():plain_limit(worst<Sorted>(set).squared_distance);
       for(auto pos=n.first;pos<n.last;++pos){
-        Candidate candidate{order_[pos],detail::wide_squared_distance(points_.col(pos),q)};
-        if(heap.size()<k){heap.push_back(candidate);std::push_heap(heap.begin(),heap.end(),Worse{});}
-        else if(detail::neighbor_less(candidate,heap.front())){
-          replace_worst(heap,candidate);
+        const double plain=plain_squared_distance(data+3*pos,q);
+        if(reject(plain,limit))continue;
+        const Candidate candidate{order_[pos],stored_distance(pos,q,plain)};
+        if(set.size()<k||detail::scaled_neighbor_less(candidate,worst<Sorted>(set))){
+          insert<Sorted>(set,k,candidate);
+          if(set.size()==k)limit=plain_limit(worst<Sorted>(set).squared_distance);
         }
       }
       return;
     }
     const bool left_first=q[n.axis]<=n.split;
-    search_knn(left_first?id+1:n.right,q,k,heap);
-    if(heap.size()<k||detail::scaled_difference_square(q[n.axis],n.split)<=heap.front().squared_distance)
-      search_knn(left_first?n.right:id+1,q,k,heap);
+    const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
+    search_knn<Sorted>(near,q,k,set,offset);
+    const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
+    if(set.size()<k||may_contain(offset,q,n,worst<Sorted>(set).squared_distance))
+      search_knn<Sorted>(far,q,k,set,offset);
+    offset[n.axis]=previous;
   }
-  void search_nearest(std::ptrdiff_t id,const Eigen::Vector3d& q,Candidate& best) const {
-    if(id<0)return;
+  void search_nearest(std::ptrdiff_t id,const Eigen::Vector3d& q,Candidate& best,double* offset) const {
     const auto& n=nodes_[id];
     if(n.axis<0){
+      const double* data=points_.data();
+      double limit=plain_limit(best.squared_distance);
       for(auto pos=n.first;pos<n.last;++pos){
-        const Candidate candidate{order_[pos],detail::wide_squared_distance(points_.col(pos),q)};
-        if(detail::neighbor_less(candidate,best))best=candidate;
+        const double plain=plain_squared_distance(data+3*pos,q);
+        if(reject(plain,limit))continue;
+        const Candidate candidate{order_[pos],stored_distance(pos,q,plain)};
+        if(detail::scaled_neighbor_less(candidate,best)){best=candidate;limit=plain_limit(best.squared_distance);}
       }
       return;
     }
     const bool left_first=q[n.axis]<=n.split;
-    search_nearest(left_first?id+1:n.right,q,best);
-    // Equality visits both branches to preserve original-index tie ordering.
-    if(detail::scaled_difference_square(q[n.axis],n.split)<=best.squared_distance)
-      search_nearest(left_first?n.right:id+1,q,best);
+    const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
+    search_nearest(near,q,best,offset);
+    const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
+    if(may_contain(offset,q,n,best.squared_distance))search_nearest(far,q,best,offset);
+    offset[n.axis]=previous;
   }
-  void search_radius(std::ptrdiff_t id,const Eigen::Vector3d&q,detail::ScaledSquaredDistance r2,std::vector<Candidate>& out) const {
-    if(id<0)return;
+  void search_radius(std::ptrdiff_t id,const Eigen::Vector3d&q,detail::ScaledSquaredDistance r2,std::vector<Candidate>& out,double* offset) const {
     const auto& n=nodes_[id];
     if(n.axis<0){
+      const double* data=points_.data();const double limit=plain_limit(r2);
       for(auto pos=n.first;pos<n.last;++pos){
-        const auto d2=detail::wide_squared_distance(points_.col(pos),q);
+        const double plain=plain_squared_distance(data+3*pos,q);
+        if(reject(plain,limit))continue;
+        const auto d2=stored_distance(pos,q,plain);
         if(d2<=r2)out.push_back({order_[pos],d2});
       }
       return;
     }
     const bool left_first=q[n.axis]<=n.split;
-    search_radius(left_first?id+1:n.right,q,r2,out);
-    if(detail::scaled_difference_square(q[n.axis],n.split)<=r2)
-      search_radius(left_first?n.right:id+1,q,r2,out);
+    const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
+    search_radius(near,q,r2,out,offset);
+    const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
+    if(may_contain(offset,q,n,r2))search_radius(far,q,r2,out,offset);
+    offset[n.axis]=previous;
   }
 
 public:
@@ -214,7 +317,14 @@ public:
     auto& heap=workspace.candidates_;auto& out=workspace.results_;
     heap.clear();out.clear();k=std::min(k,size());
     if(k==0) return out;
-    workspace.reserve(k);search_knn(root_,v,k,heap);
+    workspace.reserve(k);double offset[3]={0,0,0};
+    if(k<=kSortedCandidateLimit){
+      search_knn<true>(root_,v,k,heap,offset);
+      out.resize(heap.size());
+      for(std::size_t i=0;i<heap.size();++i)out[i]={heap[i].index,static_cast<double>(heap[i].squared_distance)};
+      return out;
+    }
+    search_knn<false>(root_,v,k,heap,offset);
     out.resize(heap.size());
     // Extract using scaled distances before converting to public double values.
     auto pos=out.size();
@@ -229,8 +339,8 @@ public:
   }
   template<typename Derived> std::optional<Neighbor> nearest(const Eigen::MatrixBase<Derived>&q) const {
     const auto v=query(q);if(empty())return std::nullopt;
-    Candidate best{order_[0],detail::wide_squared_distance(points_.col(0),v)};
-    search_nearest(root_,v,best);
+    Candidate best{order_[0],detail::wide_squared_distance(points_.col(0),v)};double offset[3]={0,0,0};
+    search_nearest(root_,v,best,offset);
     return Neighbor{best.index,static_cast<double>(best.squared_distance)};
   }
   // Radius is an ordinary (unsquared) distance. Boundary points are included.
@@ -238,8 +348,8 @@ public:
     const auto v=query(q);
     if(!std::isfinite(r)||r<0) throw std::invalid_argument("radius must be finite and nonnegative");
     std::vector<Candidate> candidates;
-    search_radius(root_,v,detail::scaled_square(r),candidates);
-    std::sort(candidates.begin(),candidates.end(),[](const auto&a,const auto&b){return detail::neighbor_less(a,b);});
+    if(!empty()){double offset[3]={0,0,0};search_radius(root_,v,detail::scaled_square(r),candidates,offset);}
+    std::sort(candidates.begin(),candidates.end(),[](const auto&a,const auto&b){return detail::scaled_neighbor_less(a,b);});
     std::vector<Neighbor> out;out.reserve(candidates.size());
     for(const auto&h:candidates)out.push_back({h.index,static_cast<double>(h.squared_distance)});
     return out;

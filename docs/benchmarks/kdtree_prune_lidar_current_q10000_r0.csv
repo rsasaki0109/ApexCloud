@@ -1,0 +1,14 @@
+algorithm,library,dataset,input_n,work_n,threads,warmups,repeats,median_ns,min_ns,max_ns,checksum,equivalence_verified,validation
+snapshot_build_plus_probe,apexcloud,boreas_first_scan,213346,213346,1,1,7,48486526,47530875,48740360,213346.00175452768,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud,boreas_first_scan,213346,10000,1,1,7,14173917,13940746,14384023,19385.058063446035,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud_workspace,boreas_first_scan,213346,10000,1,1,7,13648696,13274277,13737831,19385.058063446035,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,small_gicp,boreas_first_scan,213346,213346,1,1,7,62070160,61516456,69263464,213346.00175452768,true,all_queries_exhaustive_knn10
+knn10_queries,small_gicp,boreas_first_scan,213346,10000,1,1,7,18669213,18534223,19519225,19385.058063446035,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,pcl,boreas_first_scan,213346,213346,1,1,7,57307193,44852134,60358037,213346.00175452768,true,all_queries_exhaustive_knn10
+knn10_queries,pcl,boreas_first_scan,213346,10000,1,1,7,16357232,16299857,16640191,19385.058055414487,true,all_queries_exhaustive_knn10
+voxel_centroid_leaf0.5,apexcloud,boreas_first_scan,213346,213346,1,1,7,21831842,21424330,22216329,155298.60561071968,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,small_gicp,boreas_first_scan,213346,213346,1,1,7,19053049,18583544,19491962,155298.60561072073,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,pcl,boreas_first_scan,213346,213346,1,1,7,8810192,8752186,8981038,155298.60547542022,true,all_voxel_keys_and_centroids_float_tolerance
+voxel_centroid_leaf2,apexcloud,boreas_first_scan,213346,213346,1,1,7,19322693,19144427,19728967,12950.470939485134,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,small_gicp,boreas_first_scan,213346,213346,1,1,7,15673098,15555999,15914957,12950.470939485096,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,pcl,boreas_first_scan,213346,213346,1,1,7,6509343,6466062,6891936,12950.470978075909,true,all_voxel_keys_and_centroids_float_tolerance
