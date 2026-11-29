@@ -378,5 +378,31 @@ int main(){
    }
   }
  }
+ // Large ranges use block partitions and two-pivot median selection. Clouds
+ // above that size with a dominant value, sorted and reverse-sorted input,
+ // few distinct values and extreme scales must match the oracle for 1 and 4
+ // threads and both split rules (nearest uses the plain path when ordinary).
+ {
+  std::vector<PointCloud<double>> clouds;const std::size_t n=110000;
+  {PointCloud<double> c(n);for(std::size_t i=0;i<n;++i)c.points.col(i)=Eigen::Vector3d(i%10?3.0:dist(rng),dist(rng),dist(rng));clouds.push_back(c);}
+  {PointCloud<double> c(n);for(std::size_t i=0;i<n;++i)c.points.col(i)=Eigen::Vector3d(double(i)*1e-3,double(i%97)*1e-2,0);clouds.push_back(c);}
+  {PointCloud<double> c(n);for(std::size_t i=0;i<n;++i)c.points.col(i)=Eigen::Vector3d(double(n-i)*1e-3,1,double(i%3));clouds.push_back(c);}
+  {PointCloud<double> c(n);for(std::size_t i=0;i<n;++i)c.points.col(i)=Eigen::Vector3d(double(i%3),double(i%2),0);clouds.push_back(c);}
+  {PointCloud<double> c(n);for(std::size_t i=0;i<n;++i)c.points.col(i)=Eigen::Vector3d(std::ldexp(dist(rng),i%2?-600:500),std::ldexp(dist(rng),-600),dist(rng));clouds.push_back(c);}
+  for(const auto& cloud:clouds){
+   const KDTree a(cloud,16,1),b(cloud,16,4),c(cloud,16,4,KDTreeSplitRule::midpoint);
+   for(int trial=0;trial<12;++trial){
+    const Eigen::Vector3d q=trial%2?cloud.points.col((trial*7919)%n).eval()+Eigen::Vector3d(1e-4,0,0):Eigen::Vector3d(dist(rng),dist(rng),dist(rng));
+    using Scaled=detail::ScaledSquaredDistance;std::vector<std::pair<Scaled,std::size_t>> oracle;oracle.reserve(n);
+    for(std::size_t i=0;i<n;++i)oracle.push_back({detail::wide_squared_distance(cloud.points.col(i),q),i});
+    std::partial_sort(oracle.begin(),oracle.begin()+40,oracle.end(),[](const auto&x,const auto&y){return x.first<y.first||(x.first==y.first&&x.second<y.second);});
+    for(const auto* tree:{&a,&b,&c}){
+     const auto best=tree->nearest(q);check(best->index==oracle[0].second&&best->squared_distance==double(oracle[0].first));
+     const auto& hits=tree->knn_into(q,40,workspace);check(hits.size()==40);
+     for(std::size_t i=0;i<hits.size();++i)check(hits[i].index==oracle[i].second&&hits[i].squared_distance==double(oracle[i].first));
+    }
+   }
+  }
+ }
  std::cout<<"spatial tests passed\n";
 }
