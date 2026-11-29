@@ -2,6 +2,14 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
+## Current: threaded KD construction and batch queries
+
+`KDTree(cloud, leaf, threads)` and threaded `batch_knn`/`batch_radius` give
+identical results for any thread count. At four threads on the 4-vCPU VM, batch
+queries scale 2.35–3.49× and construction about 1.9–2.0×. nanoflann's
+concurrent build scales better on a million points (97 ms versus 109 ms at four
+threads). [Report](kdtree_threads.md).
+
 ## Current: voxel centroids at parity with PCL
 
 Radix-sorted compact keys, an exact fast voxel key and hoisted attribute channels
