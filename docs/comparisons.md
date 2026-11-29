@@ -2,7 +2,29 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: root bounding-box bound
+## Current: construction, coincident points, k64 and radius reuse
+
+Same-binary against `8fa9d84`, exact outputs checked for every query:
+construction 1.20–2.37× faster, duplicate-heavy nearest/kNN 5.9–9.8×, k64
+1.09–1.19×, other queries unchanged within variation. New `radius_into` reuses
+a workspace with zero allocations once warm. Against nanoflann 2.0.2 on the same
+host:
+
+| Workload | ApexCloud ms | nanoflann ms (leaf 16) | nanoflann / ApexCloud |
+| :--- | ---: | ---: | ---: |
+| Boreas build | 30.952 | 29.160 | 0.942× |
+| Volume build | 205.307 | 244.320 | 1.190× |
+| Boreas 10K kNN10 | 17.175 | 17.929 | 1.044× |
+| Boreas 10K kNN64 | 83.082 | 88.513 | 1.065× |
+| Boreas 10K radius 0.5 m | 827.366 | 667.751 | 0.807× |
+| Thin 1K kNN64 | 8.210 | 13.281 | 1.618× |
+| Duplicates 1K kNN10 | 3.704 | 6.803 | 1.837× |
+| Duplicates 1K radius 0.5 m | 41.071 | 20.894 | 0.509× |
+
+Radius queries and duplicate construction still favor nanoflann; small-k
+volume/thin results are near parity. [Report](kdtree_build_optimization.md).
+
+## Earlier: root bounding-box bound
 
 KD queries now start from the query's distance to the box of all points. This
 helps axes that the tree never splits. Same-binary before/after against `30bf5d4`
