@@ -211,5 +211,35 @@ int main(){
    }
   }
  }
+ // Root bounding-box offsets: queries outside the cloud on one or more axes,
+ // including offsets whose squares or differences overflow, against the oracle.
+ {
+  PointCloud<double> slab(600);std::uniform_real_distribution<double> wide(-50,50);
+  for(std::size_t i=0;i<slab.size();++i)slab.points.col(i)=Eigen::Vector3d(wide(rng),wide(rng)*1e-3,(i%3)*1e-6);
+  slab.points.col(7)=slab.points.col(3);
+  const double big=std::numeric_limits<double>::max();
+  const std::vector<Eigen::Vector3d> outside{{0,1,0},{0,0,2},{60,-.5,.25},{-70,3,-4},{10,.06,0},{0,1e200,0},
+    {1e300,-1e300,0},{-big,big,big},{0,0,-1e-300},{25,0.0499,1e-7}};
+  for(std::size_t leaf:{std::size_t(1),std::size_t(16)}){
+   KDTree slab_tree(slab,leaf);
+   for(const auto& q:outside){
+    using Scaled=detail::ScaledSquaredDistance;std::vector<std::pair<Scaled,std::size_t>> oracle;
+    for(std::size_t i=0;i<slab.size();++i)oracle.push_back({detail::wide_squared_distance(slab.points.col(i),q),i});
+    std::sort(oracle.begin(),oracle.end(),[](const auto&a,const auto&b){return a.first<b.first||(a.first==b.first&&a.second<b.second);});
+    check(slab_tree.nearest(q)->index==oracle[0].second);
+    for(std::size_t k:{1,5,32,33,64}){
+     const auto& hits=slab_tree.knn_into(q,k,workspace);
+     for(std::size_t i=0;i<k;++i)check(hits[i].index==oracle[i].second);
+    }
+    const auto& reference=oracle[20].first;
+    const double r=std::sqrt(reference.value)*std::ldexp(1.0,reference.exponent/2);
+    if(std::isfinite(r)){
+     const auto r2=detail::scaled_square(r);const auto within=slab_tree.radius(q,r);std::size_t found=0;
+     for(const auto&[d2,i]:oracle)if(d2<=r2){check(found<within.size()&&within[found++].index==i);}
+     check(found==within.size()&&found>0);
+    }
+   }
+  }
+ }
  std::cout<<"spatial tests passed\n";
 }
