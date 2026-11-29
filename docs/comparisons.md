@@ -16,7 +16,8 @@ PCL and 16.821 ms for small_gicp at leaf 0.5 m, and 5.471 versus 5.251 and 12.16
 Same-binary against `9ab5b17`, exact outputs checked for every query: radius
 1.14–1.19× faster on Boreas/thin and 2.9× on duplicates. Duplicate nearest/kNN
 are 4.6–10.7× faster and duplicate construction 1.15×. Volume construction
-measures 0.92× because of the added tie check. Against nanoflann 2.0.2, Boreas
+initially measured 0.92× because of the tie check; a follow-up made construction
+1.06–1.30× faster than `9ab5b17` on every dataset (see the report addendum). Against nanoflann 2.0.2, Boreas
 radius is now at parity and duplicate construction and queries favor ApexCloud.
 Volume radius and volume/thin small-k still favor nanoflann by about 7–20%.
 [Report](kdtree_ties_optimization.md).
