@@ -230,13 +230,10 @@ template <typename Scalar = float> class KDTree {
   // with nth_element on the remainder.
   static void select_median(BuildRecord* records,std::size_t first,std::size_t mid,std::size_t last,int axis,std::size_t workers) {
     auto lo=first,hi=last;
-#ifndef APEX_NARROW
-#define APEX_NARROW 32768
-#endif
-    constexpr std::size_t kMaxSample=1024;
-    while(hi-lo>=APEX_NARROW){
+    constexpr std::size_t kSample=1024,kMargin=64,kMaxSample=kSample;
+    while(hi-lo>=kParallelBuildMin){
       const auto n=hi-lo;
-      const std::size_t count=std::clamp<std::size_t>(n/32,64,kMaxSample),margin=count/16;
+      constexpr std::size_t count=kSample,margin=kMargin;
       std::array<double,kMaxSample> sample;
       for(std::size_t i=0;i<count;++i)sample[i]=records[lo+(2*i+1)*n/(2*count)].p[axis];
       std::sort(sample.begin(),sample.begin()+count);
