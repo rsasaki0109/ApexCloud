@@ -16,6 +16,9 @@ measured in the same process:
 - **Construction:** single-thread median construction is 1.08–1.25× of nanoflann
   (midpoint 0.73–0.95). Four-thread construction of the real map is 0.92×.
 
+A follow-up bucket-sorts radius results. Radius 0.5 m on the six real scans is
+now 0.49–0.73 of nanoflann's time (previously 0.90–1.02). Median-rule
+construction remains 1.08–1.35× (midpoint 0.80–1.01×).
 [Report](real_data_evaluation.md).
 
 **Erratum:** earlier Aeva results came from a fixture decoded with the wrong
