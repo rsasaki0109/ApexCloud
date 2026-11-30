@@ -229,3 +229,26 @@ dominant value, sorted and reverse-sorted input, six distinct points and mixed
 `nearest` and k40 against the exhaustive oracle. The before/after runner exited 0
 for every job, after its own thread-equivalence, nanoflann/oracle and GICP
 accuracy checks. [Report](kdtree_gap_followup.md).
+
+## Lattice unchecked-search follow-up
+
+All 12 suites pass in all seven configurations. New tests compare the unchecked
+lattice path against the oracle at the lattice bounds (±2⁻⁴⁵⁹, ±2⁵⁰⁰). They also
+check that one off-lattice point or query keeps the checked path, including a
+2⁻⁵²² delta. A build that forces the unchecked path fails the suite. The recorded
+GICP/nanoflann runs exited 0 after their own accuracy and equivalence checks.
+
+## Real-data evaluation and Aeva erratum
+
+- **Erratum.** The Aeva fixture had been decoded as 28-byte records; the
+  documented layout is 40 bytes. Both fetch scripts now use the documented layout,
+  and the affected conclusions are withdrawn in the
+  [erratum](aeva_layout_erratum.md). The unit tests do not use the fixture and are
+  unaffected.
+- **Real-data runner.** `run_real_data.py` covers six hash-pinned Boreas
+  sequences and a stitched real map. It exited 0 for every job after each
+  harness's own checks:
+  - GICP accuracy against ground truth;
+  - bit-identical nanoflann distances and the exhaustive oracle;
+  - PCL/small_gicp k10 and voxel oracles (all pass on every scan);
+  - thread equivalence.

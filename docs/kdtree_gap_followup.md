@@ -1,5 +1,9 @@
 # Closing the remaining KD and GICP gaps
 
+> **Erratum (Aeva):** the Aeva fixture used here was decoded with the wrong record
+> layout, so its Aeva rows and Aeva-specific findings are withdrawn. See
+> [the erratum](aeva_layout_erratum.md) and the [real-data evaluation](real_data_evaluation.md).
+
 This round addressed three gaps left open by
 [threads](kdtree_threads.md), [GICP](gicp.md) and [split rules](kdtree_split_rules.md):
 - four-thread construction on a million points, where nanoflann was faster;
@@ -150,4 +154,66 @@ Evidence: [raw CSVs, stderr and environment](benchmarks/gap_round/) and the
 ```
 python3 benchmarks/run_gap_round.py --work work --output results-gap
 python3 benchmarks/report_gap_round.py results-gap --csv results-gap/summary.csv
+```
+
+## Second round: unchecked plain search on lattice coordinates
+
+The profile above put most of the remaining cost in the per-candidate
+ordinary-range checks and index tie ordering. The checks can be removed safely
+for a common class of inputs:
+- If a coordinate is zero or has magnitude in [2⁻⁴⁵⁹, 2⁵⁰⁰], it is a multiple of
+  2⁻⁵¹¹.
+- A nonzero difference of two such values is therefore at least 2⁻⁵¹¹, also after
+  rounding, and at most 2⁵⁰¹.
+- So every squared distance between them is finite and ordinary.
+
+Construction records whether every tree coordinate satisfies this. For a query
+that does too, `nearest`, kNN (k ≤ 64) and radius run the plain search without:
+- the per-candidate checks;
+- the rejection slack;
+- the fallback rerun.
+
+Ordinary LiDAR coordinates and every float cloud qualify. Any other point or
+query keeps the checked path, so results are unchanged.
+
+Tests:
+- A lattice cloud with values at ±2⁻⁴⁵⁹, ±2⁵⁰⁰, near-equal neighbours and zeros
+  is compared against the oracle for nearest, k = 1/7/64/65 and radius.
+- A cloud with one off-lattice point is checked the same way, including queries
+  whose delta to that point is 2⁻⁵²².
+- So are off-lattice queries.
+- Forcing the unchecked path in a mutated build makes the suite fail.
+- All 12 suites pass in all seven configurations.
+
+Recorded runs (same runner, `--only gicp nanoflann`) compared baseline `ed6384e`
+with candidate `9ccfa0c` over two alternating rounds. Ratios are measured in the
+same process.
+
+| ApexCloud / nanoflann leaf 16 | k10 | k17 | k64 | nearest |
+|---|---|---|---|---|
+| Aeva, median rule | 1.07 → 1.00 | 1.10 → 1.05 | 1.13 → 1.03 | 0.59 → 0.62 |
+| Aeva, midpoint rule | 0.99 → 0.95 | 1.07 → 0.98 | 1.00 → 0.93 | 0.74 → 0.69 |
+| Autumn Velodyne | 0.92 → 0.87 | 0.89 → 0.81 | 0.78 → 0.74 | 0.82 → 0.79 |
+| Winter Velodyne | 1.09 → 1.00 | 1.02 → 0.95 | 0.89 → 0.97 | 0.84 → 0.87 |
+
+| ApexCloud GICP / small_gicp GICP (single thread, two rounds) | Before | After |
+|---|---|---|
+| Autumn Velodyne | 1.142, 1.012 | 0.984, 0.997 |
+| Winter Velodyne | 1.285, 0.983 | 1.006, 0.949 |
+| Aeva | 0.951, 0.980 | 0.973, 0.907 |
+
+What this means:
+- **GICP:** single-thread GICP is now level with or faster than small_gicp on all
+  three real scans (0.91–1.01).
+- **Aeva kNN:** with the default median rule, k10 is at parity with nanoflann
+  (1.00) and k17/k64 are within 5%. With the midpoint rule, every Aeva kNN size is
+  faster than nanoflann.
+- **Uniform synthetic volume:** nearest, k1, k10 and radius remain 1.07–1.23×
+  slower than nanoflann, as before this round.
+
+Evidence: [raw CSVs, stderr and environment](benchmarks/gap_round2/) and the
+[summary](benchmarks/gap_round2/gap_round2_summary.csv). Reproduce with:
+
+```
+python3 benchmarks/run_gap_round.py --work work --output results-gap2 --baseline ed6384e --only gicp nanoflann
 ```

@@ -2,7 +2,26 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: threaded construction, GICP and Aeva follow-up
+## Current: real-data evaluation (six Boreas sequences)
+
+On real data only (five Velodyne sequences, the Aeva FMCW scan read with its
+documented layout, and a real two-million-point map), ratios to the competitor
+measured in the same process:
+- **GICP on consecutive scans:** 0.99–1.07× of small_gicp single-threaded, with
+  identical poses within 2–5 cm of the ground truth.
+- **nanoflann, Velodyne:** every query type at parity or faster (k64 0.72–0.79).
+- **nanoflann, Aeva:** k10 1.06 and radius 1.10 with the median rule; 0.98 and
+  1.03 with midpoint.
+- **PCL:** k10 0.57–0.88 and 0.5 m voxels 0.73–0.91.
+- **Construction:** single-thread median construction is 1.08–1.25× of nanoflann
+  (midpoint 0.73–0.95). Four-thread construction of the real map is 0.92×.
+
+[Report](real_data_evaluation.md).
+
+**Erratum:** earlier Aeva results came from a fixture decoded with the wrong
+record layout and are withdrawn. [Erratum](aeva_layout_erratum.md).
+
+## Earlier: threaded construction, GICP and Aeva follow-up
 
 Ratios to the competitor measured in the same process:
 - **Construction:** parallel setup and a block-partition median selection make
@@ -17,6 +36,10 @@ Ratios to the competitor measured in the same process:
 - **k64 elsewhere:** linear insertion up to k=64 makes k64 0.52–0.72 of
   nanoflann's time on the Velodyne and synthetic inputs.
 
+A second round skips the per-candidate range checks when every coordinate is
+zero or has magnitude in [2⁻⁴⁵⁹, 2⁵⁰⁰]. With it, single-thread GICP is
+0.91–1.01× small_gicp on all three scans. Aeva k10 is at parity with nanoflann
+(1.00 with the median rule, 0.95 with midpoint), and k17/k64 are within 5%.
 [Report](kdtree_gap_followup.md).
 
 ## Earlier: additional scans and GICP

@@ -1,27 +1,30 @@
 {
-  "points": 114960,
+  "points": 80472,
   "bounds_min_m": [
-    -73.9538345336914,
-    -73.64569091796875,
-    -73.9538345336914
+    1.012812614440918,
+    -58.84516143798828,
+    -4.340690612792969
   ],
   "bounds_max_m": [
-    124981616.0,
-    99580592.0,
-    120786448.0
+    191.77041625976562,
+    25.0142822265625,
+    9.863500595092773
   ],
-  "ply_sha256": "fd0f8de0c333fe26a8fa3300c56fb7432144520f861ae8d92b8db20324d4baf9",
+  "ply_sha256": "e3e69ca932a0da481dc7ac2a949139ce7b235990868451b465335003667e7a85",
   "source_fields": [
-    "x",
-    "y",
-    "z",
-    "intensity",
-    "doppler",
-    "laser_number",
-    "relative_time"
+    "x:float",
+    "y:float",
+    "z:float",
+    "radial_velocity:float",
+    "intensity:float",
+    "signal_quality:float",
+    "reflectivity:float",
+    "time_offset:float",
+    "flags_low:uint",
+    "flags_high:uint"
   ],
   "sensor": "Aeva FMCW LiDAR (Boreas Road Trip sequences)",
-  "source_record": "7 little-endian IEEE-754 float32 values (28 bytes)",
+  "source_record": "10 little-endian 4-byte values (40 bytes)",
   "conversion": "PLY header prepended; payload bit-for-bit unchanged; all fields finite",
   "url": "https://boreas.s3.us-west-2.amazonaws.com/boreas-2024-12-03-10-24/aeva/1733239500199995.bin",
   "sha256": "015d248f62a9810f6166f60f8f0a77deac5ee562689d405d89f20c2a90642407",

@@ -1,0 +1,14 @@
+algorithm,library,dataset,input_n,work_n,threads,warmups,repeats,median_ns,min_ns,max_ns,checksum,equivalence_verified,validation
+snapshot_build_plus_probe,apexcloud,boreas_first_scan,214862,214862,1,1,7,39993895,37090777,52434255,214862.00241902604,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud,boreas_first_scan,214862,256,1,1,7,312577,260277,389582,456.16886371492171,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud_workspace,boreas_first_scan,214862,256,1,1,7,259766,242023,306016,456.16886371492171,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,small_gicp,boreas_first_scan,214862,214862,1,1,7,59026325,56561715,61255370,214862.00241902604,true,all_queries_exhaustive_knn10
+knn10_queries,small_gicp,boreas_first_scan,214862,256,1,1,7,485706,453381,813636,456.16886371492171,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,pcl,boreas_first_scan,214862,214862,1,1,7,37061952,36756816,37527035,214862.0024190261,true,all_queries_exhaustive_knn10
+knn10_queries,pcl,boreas_first_scan,214862,256,1,1,7,424279,370341,461736,456.1688619659908,true,all_queries_exhaustive_knn10
+voxel_centroid_leaf0.5,apexcloud,boreas_first_scan,214862,214862,1,1,7,8226271,8207233,8718304,178399.19428937018,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,small_gicp,boreas_first_scan,214862,214862,1,1,7,20630646,20166776,23741156,178399.1942893728,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,pcl,boreas_first_scan,214862,214862,1,1,7,10075275,10044096,10436331,178399.19415885198,true,all_voxel_keys_and_centroids_float_tolerance
+voxel_centroid_leaf2,apexcloud,boreas_first_scan,214862,214862,1,1,7,6827641,6265956,7082341,3656.4993767306078,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,small_gicp,boreas_first_scan,214862,214862,1,1,7,17831476,16920365,18952214,3656.4993767293458,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,pcl,boreas_first_scan,214862,214862,1,1,7,7304960,6876543,7692400,3656.4994742135914,true,all_voxel_keys_and_centroids_float_tolerance
