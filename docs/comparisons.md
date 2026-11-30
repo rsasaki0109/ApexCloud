@@ -17,6 +17,10 @@ Ratios to the competitor measured in the same process:
 - **k64 elsewhere:** linear insertion up to k=64 makes k64 0.52–0.72 of
   nanoflann's time on the Velodyne and synthetic inputs.
 
+A second round skips the per-candidate range checks when every coordinate is
+zero or has magnitude in [2⁻⁴⁵⁹, 2⁵⁰⁰]. With it, single-thread GICP is
+0.91–1.01× small_gicp on all three scans. Aeva k10 is at parity with nanoflann
+(1.00 with the median rule, 0.95 with midpoint), and k17/k64 are within 5%.
 [Report](kdtree_gap_followup.md).
 
 ## Earlier: additional scans and GICP
