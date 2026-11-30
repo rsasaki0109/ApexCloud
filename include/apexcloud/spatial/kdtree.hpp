@@ -138,6 +138,13 @@ template <typename Scalar = float> class KDTree {
   // bound every point's delta, so cells inherit them until a split replaces
   // that axis (a split inside the box is never closer to q than the box).
   Eigen::Vector3d lower_=Eigen::Vector3d::Zero(),upper_=Eigen::Vector3d::Zero();
+  // Lattice coordinates: zero, or magnitude in [2^-459, 2^500]. Such values are
+  // multiples of 2^-511, so a nonzero difference of two of them is at least
+  // 2^-511 (also after rounding) and at most 2^501; every squared distance
+  // between lattice points is then ordinary, and plain search needs no checks.
+  bool lattice_=false;
+  static bool lattice_value(double c) {const double a=std::abs(c);return a==0||(a>=0x1p-459&&a<=0x1p500);}
+  bool lattice_query(const Eigen::Vector3d& q) const {return lattice_&&lattice_value(q[0])&&lattice_value(q[1])&&lattice_value(q[2]);}
   void initial_offsets(const Eigen::Vector3d& q,double* offset) const {
     for(int d=0;d<3;++d)offset[d]=q[d]<lower_[d]?q[d]-lower_[d]:(q[d]>upper_[d]?q[d]-upper_[d]:0.0);
   }
@@ -436,15 +443,18 @@ template <typename Scalar = float> class KDTree {
     if(bound>=kMinBound&&bound<=kMaxBound)return bound*kBoundShrink<=worst;
     return detail::scaled_difference_square(q[n.axis],n.split)<=detail::ScaledSquaredDistance{worst,0};
   }
-  template<int Set> bool search_knn_plain(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Neighbor>& set,double* offset) const {
+  // Checked=false requires lattice_query(q): every distance is then ordinary,
+  // so the per-candidate checks and the rejection slack are not needed.
+  template<int Set,bool Checked=true> bool search_knn_plain(std::ptrdiff_t id,const Eigen::Vector3d& q,std::size_t k,std::vector<Neighbor>& set,double* offset) const {
+    constexpr double slack=Checked?kRejectSlack:1.0;
     const auto& n=nodes_[id];
     if(n.axis<0){
       const double* data=points_.data();
-      double limit=set.size()<k?std::numeric_limits<double>::infinity():set.back().squared_distance*kRejectSlack;
+      double limit=set.size()<k?std::numeric_limits<double>::infinity():set.back().squared_distance*slack;
       if(n.axis==kCoincidentLeaf){
         const double plain=plain_squared_distance(data+3*n.first,q);
         if(reject(plain,limit))return true;
-        if(!ordinary_point(n.first,q,plain))return false;
+        if(Checked&&!ordinary_point(n.first,q,plain))return false;
         for(auto pos=n.first;pos<n.last;++pos){
           const Neighbor candidate{order_[pos],plain};
           if(set.size()==k&&!plain_less(candidate,set.back()))break;
@@ -457,21 +467,21 @@ template <typename Scalar = float> class KDTree {
         const double dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
         const double plain=detail::plain_square_sum(dx,dy,dz);
         if(reject(plain,limit))continue;
-        if(!(plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(dx)&&detail::ordinary_delta(dy)&&detail::ordinary_delta(dz)))return false;
+        if constexpr(Checked){if(!(plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(dx)&&detail::ordinary_delta(dy)&&detail::ordinary_delta(dz)))return false;}
         const Neighbor candidate{order_[pos],plain};
         if(set.size()<k||plain_less(candidate,set.back())){
           insert_plain<Set>(set,k,candidate);
-          if(set.size()==k)limit=set.back().squared_distance*kRejectSlack;
+          if(set.size()==k)limit=set.back().squared_distance*slack;
         }
       }
       return true;
     }
     const bool left_first=q[n.axis]<=n.split;
     const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
-    if(!search_knn_plain<Set>(near,q,k,set,offset))return false;
+    if(!search_knn_plain<Set,Checked>(near,q,k,set,offset)&&Checked)return false;
     const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
     bool ok=true;
-    if(set.size()<k||may_contain_plain(offset,q,n,set.back().squared_distance))ok=search_knn_plain<Set>(far,q,k,set,offset);
+    if(set.size()<k||may_contain_plain(offset,q,n,set.back().squared_distance))ok=search_knn_plain<Set,Checked>(far,q,k,set,offset);
     offset[n.axis]=previous;
     return ok;
   }
@@ -543,15 +553,16 @@ template <typename Scalar = float> class KDTree {
   // examined distance must be ordinary, otherwise it returns false and the
   // caller reruns the exact scaled search. (distance, index) order on ordinary
   // doubles equals the scaled order, so a completed plain search is exact.
-  bool search_nearest_plain(std::ptrdiff_t id,const Eigen::Vector3d& q,Neighbor& best,double* offset) const {
+  template<bool Checked=true> bool search_nearest_plain(std::ptrdiff_t id,const Eigen::Vector3d& q,Neighbor& best,double* offset) const {
+    constexpr double slack=Checked?kRejectSlack:1.0;
     const auto& n=nodes_[id];
     if(n.axis<0){
       const double* data=points_.data();
-      double limit=best.squared_distance*kRejectSlack;
+      double limit=best.squared_distance*slack;
       if(n.axis==kCoincidentLeaf){
         const double plain=plain_squared_distance(data+3*n.first,q);
         if(reject(plain,limit))return true;
-        if(!ordinary_point(n.first,q,plain))return false;
+        if(Checked&&!ordinary_point(n.first,q,plain))return false;
         const Neighbor candidate{order_[n.first],plain};
         if(plain_less(candidate,best))best=candidate;
         return true;
@@ -561,18 +572,18 @@ template <typename Scalar = float> class KDTree {
         const double dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
         const double plain=detail::plain_square_sum(dx,dy,dz);
         if(reject(plain,limit))continue;
-        if(!(plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(dx)&&detail::ordinary_delta(dy)&&detail::ordinary_delta(dz)))return false;
+        if constexpr(Checked){if(!(plain<=std::numeric_limits<double>::max()&&detail::ordinary_delta(dx)&&detail::ordinary_delta(dy)&&detail::ordinary_delta(dz)))return false;}
         const Neighbor candidate{order_[pos],plain};
-        if(plain_less(candidate,best)){best=candidate;limit=plain*kRejectSlack;}
+        if(plain_less(candidate,best)){best=candidate;limit=plain*slack;}
       }
       return true;
     }
     const bool left_first=q[n.axis]<=n.split;
     const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
-    if(!search_nearest_plain(near,q,best,offset))return false;
+    if(!search_nearest_plain<Checked>(near,q,best,offset)&&Checked)return false;
     const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
     bool ok=true;
-    if(may_contain_plain(offset,q,n,best.squared_distance))ok=search_nearest_plain(far,q,best,offset);
+    if(may_contain_plain(offset,q,n,best.squared_distance))ok=search_nearest_plain<Checked>(far,q,best,offset);
     offset[n.axis]=previous;
     return ok;
   }
@@ -585,14 +596,14 @@ template <typename Scalar = float> class KDTree {
   // Radius search for an ordinary squared radius r2 (exponent 0), writing
   // {index, distance} directly. It stops and returns false at the first
   // non-ordinary distance; the caller then reruns the exact scaled search.
-  bool search_radius_plain(std::ptrdiff_t id,const Eigen::Vector3d&q,const detail::ScaledSquaredDistance& r2,double limit,std::vector<Neighbor>& out,double* offset) const {
+  template<bool Checked=true> bool search_radius_plain(std::ptrdiff_t id,const Eigen::Vector3d&q,const detail::ScaledSquaredDistance& r2,double limit,std::vector<Neighbor>& out,double* offset) const {
     const auto& n=nodes_[id];
     if(n.axis<0){
       const double* data=points_.data();const double r2v=r2.value;
       if(n.axis==kCoincidentLeaf){
         const double plain=plain_squared_distance(data+3*n.first,q);
         if(reject(plain,limit))return true;
-        if(!ordinary_point(n.first,q,plain))return false;
+        if(Checked&&!ordinary_point(n.first,q,plain))return false;
         if(plain<=r2v)for(auto pos=n.first;pos<n.last;++pos)out.push_back({order_[pos],plain});
         return true;
       }
@@ -600,17 +611,17 @@ template <typename Scalar = float> class KDTree {
         const double plain=plain_squared_distance(data+3*pos,q);
         if(reject(plain,limit))continue;
         // Zero deltas are ordinary, so identical coordinates stay on this path.
-        if(!ordinary_point(pos,q,plain))return false;
+        if(Checked&&!ordinary_point(pos,q,plain))return false;
         if(plain<=r2v)out.push_back({order_[pos],plain});
       }
       return true;
     }
     const bool left_first=q[n.axis]<=n.split;
     const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
-    if(!search_radius_plain(near,q,r2,limit,out,offset))return false;
+    if(!search_radius_plain<Checked>(near,q,r2,limit,out,offset)&&Checked)return false;
     const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
     bool ok=true;
-    if(may_contain(offset,q,n,r2))ok=search_radius_plain(far,q,r2,limit,out,offset);
+    if(may_contain(offset,q,n,r2))ok=search_radius_plain<Checked>(far,q,r2,limit,out,offset);
     offset[n.axis]=previous;
     return ok;
   }
@@ -671,14 +682,18 @@ public:
     const std::size_t chunks=n<kParallelBuildMin?1:std::min<std::size_t>(threads,64);
     const std::size_t workers=std::min(threads,chunks);
     std::vector<std::array<double,6>> boxes(chunks);
+    std::vector<char> lattice(chunks,1);
     parallel_for(chunks,[&](std::size_t chunk){
       const auto begin=n*chunk/chunks,end=n*(chunk+1)/chunks;
+      bool on_lattice=true;
       for(auto i=begin;i<end;++i){
         for(int d=0;d<3;++d)records[i].p[d]=static_cast<double>(cloud.points(d,static_cast<Eigen::Index>(i)));
         records[i].index=i;
         if(!std::isfinite(records[i].p[0])||!std::isfinite(records[i].p[1])||!std::isfinite(records[i].p[2]))
           throw std::invalid_argument("KDTree coordinates must be finite");
+        on_lattice=on_lattice&&lattice_value(records[i].p[0])&&lattice_value(records[i].p[1])&&lattice_value(records[i].p[2]);
       }
+      lattice[chunk]=on_lattice;
       if(begin<end)record_box(records,begin,end,boxes[chunk].data(),boxes[chunk].data()+3);
     },workers);
     double box[6];
@@ -693,6 +708,7 @@ public:
         first=false;
       }
     }
+    lattice_=std::all_of(lattice.begin(),lattice.end(),[](char v){return v!=0;});
     nodes_.reserve(node_count(n));
     unsigned spawn_depth=0;while(spawn_depth<16&&(std::size_t{1}<<spawn_depth)<threads)++spawn_depth;
     root_=build(records,0,n,box,nodes_,true,spawn_depth);
@@ -716,6 +732,7 @@ public:
     if(k==0) return out;
     workspace.reserve(k);double offset[3];initial_offsets(v,offset);
     if(k<=kSortedCandidateLimit){
+      if(lattice_query(v)){search_knn_plain<kLinearSet,false>(root_,v,k,out,offset);return out;}
       const bool plain=search_knn_plain<kLinearSet>(root_,v,k,out,offset);
       if(plain)return out;
       out.clear();initial_offsets(v,offset);
@@ -743,6 +760,7 @@ public:
       // +inf sentinel: the first examined point replaces it, and an overflowed
       // distance (not ordinary) sends the query to the scaled search.
       Neighbor plain{0,std::numeric_limits<double>::infinity()};double offset[3];initial_offsets(v,offset);
+      if(lattice_query(v)){search_nearest_plain<false>(root_,v,plain,offset);return plain;}
       if(search_nearest_plain(root_,v,plain,offset))return plain;
     }
     Candidate best{order_[0],stored_distance(0,v,plain_squared_distance(points_.data(),v))};double offset[3];initial_offsets(v,offset);
@@ -765,7 +783,9 @@ public:
       // Common case: every distance is ordinary, so results are written and
       // sorted directly as (double distance, original index).
       initial_offsets(v,offset);
-      if(search_radius_plain(root_,v,r2,plain_limit(r2),out,offset)){
+      const bool done=lattice_query(v)?(search_radius_plain<false>(root_,v,r2,r2.value,out,offset),true)
+                                      :search_radius_plain(root_,v,r2,plain_limit(r2),out,offset);
+      if(done){
         std::sort(out.begin(),out.end(),[](const Neighbor& a,const Neighbor& b){
           return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
         return out;

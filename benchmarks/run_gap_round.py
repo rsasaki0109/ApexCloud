@@ -39,6 +39,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--baseline', default='a8abdf6')
     parser.add_argument('--rounds', type=int, default=2)
+    parser.add_argument('--only', nargs='*', help='job-name prefixes to run (default: all)')
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     work, out = args.work.resolve(), args.output.resolve()
@@ -70,6 +71,8 @@ def main():
         ('nanoflann_winter', 'nanoflann', ['--input', scans['winter'], '--queries', '10000', '--repeats', '5', '--radius', '0.5']),
         ('nanoflann_synthetic', 'nanoflann', ['--scenario', 'all', '--queries', '1000', '--repeats', '5', '--radius', '1.0']),
     ]
+    if args.only:
+        jobs = [j for j in jobs if any(j[0].startswith(p) for p in args.only)]
     rel = lambda p: str(p.relative_to(work.parent)) if isinstance(p, Path) and p.is_relative_to(work.parent) else str(p)
     environment = {
         'baseline_commit': text(['git', '-C', str(root), 'rev-parse', args.baseline]).strip(),
