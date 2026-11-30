@@ -1,5 +1,9 @@
 # Closing the remaining KD and GICP gaps
 
+> **Erratum (Aeva):** the Aeva fixture used here was decoded with the wrong record
+> layout, so its Aeva rows and Aeva-specific findings are withdrawn. See
+> [the erratum](aeva_layout_erratum.md) and the [real-data evaluation](real_data_evaluation.md).
+
 This round addressed three gaps left open by
 [threads](kdtree_threads.md), [GICP](gicp.md) and [split rules](kdtree_split_rules.md):
 - four-thread construction on a million points, where nanoflann was faster;

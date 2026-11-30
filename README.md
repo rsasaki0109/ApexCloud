@@ -159,6 +159,8 @@ Published local data, environment and limitations:
 - [Generalized-ICP and small_gicp comparison](docs/gicp.md)
 - [KD split rules and the Aeva gap](docs/kdtree_split_rules.md)
 - [Threaded construction, GICP and Aeva follow-up](docs/kdtree_gap_followup.md)
+- [Real-data evaluation (six Boreas sequences, real GICP pairs)](docs/real_data_evaluation.md)
+- [Erratum: Aeva fixture record layout](docs/aeva_layout_erratum.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)

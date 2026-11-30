@@ -1,5 +1,9 @@
 # Generalized-ICP
 
+> **Erratum (Aeva):** the Aeva fixture used here was decoded with the wrong record
+> layout, so its Aeva rows and Aeva-specific findings are withdrawn. See
+> [the erratum](aeva_layout_erratum.md) and the [real-data evaluation](real_data_evaluation.md).
+
 `apexcloud::gicp(source, target, options, initial)` adds plane-to-plane
 Generalized-ICP (Segal et al., 2009). It is an original implementation; no
 small_gicp or PCL code was copied.

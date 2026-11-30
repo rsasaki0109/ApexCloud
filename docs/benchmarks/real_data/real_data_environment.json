@@ -1,0 +1,309 @@
+{
+  "commit": "7519bc4dd611b2288ea84071a5e5ee5bae02b68c",
+  "worktree_dirty": false,
+  "nanoflann_commit": "79c9a8ad8b80bf32add3be4529a5bda250fd276b",
+  "small_gicp_commit": "fa0cfc983417c044b6036f71dfa448038bb9c820",
+  "pcl": "distribution libpcl-dev 1.14 via build-pcl (CMake Release)",
+  "started_utc": "2026-11-30T01:34:40+00:00",
+  "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "flags": "-O3 -DNDEBUG -std=c++20 -pthread for the c++-built harnesses; no fast-math or architecture flags",
+  "eigen": "3.4.0 (distribution libeigen3-dev)",
+  "os": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Processor @ 2.10GHz\nCPU family:                              6\nModel:                                   207\nThread(s) per core:                      1\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                2\nBogoMIPS:                                4200.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               128 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                260 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "host": "shared cloud VM (4 vCPUs); no affinity; dynamic frequency; jobs sequential; competitors run in the same process with alternating order and their own warmups",
+  "fixtures": {
+    "aeva_1733239599200138.ply": "259affd9e4c26ed504e5f9b97573d5e0e1eda2fd9f6c87ae07094f99c26e2502",
+    "aeva_1733239599300149.ply": "f870248cd28066a89f1baee6bd6f79493dad6946b0e5078bd5c3094c684d3a13",
+    "autumn_1606417200170288.ply": "6a71bf084a43866d1f7debc414692fa00eff8f322a78e2ccc7b2c8a07111c021",
+    "autumn_1606417200274170.ply": "03a9b3f5d99ad593a69d374bd8b368ec295caf34a0ef6e18350e9f2f596b0f8e",
+    "night_1631664172822685.ply": "4c8e7680d2351e1c26d78d2afc67327af696aa7a5846aeaa6e11713fd7dca7ea",
+    "night_1631664172926499.ply": "8b549d3af67f56290f89670c875a37c752971be6edf574fa22b2ab75416ef3bf",
+    "spring_1619726217522217.ply": "af74b520f3ea152cd3b26b0f57cbe5172547087bcb1f644a78b4a267adf0c584",
+    "spring_1619726217625855.ply": "f9f6b53c6ac86099ba63166e3861e74ac3fb062a97f8fe2754564e951f52d3c0",
+    "summer_1627411578757571.ply": "98e67369010b150ec469a13c9e44d0bab61f3872890c9aa63552c387ad2a2833",
+    "summer_1627411578861240.ply": "f28021c60a5c00d895d4a211108fe8616c3084a773a8b54dc6c2030dbb3c6e8b",
+    "summer_1627411578964908.ply": "7c0ee2521468bb8439a3f1ff18489a0fa7bcb4e879141376239ea36ba8f0fbd4",
+    "summer_1627411579068545.ply": "ddc57610046f0e9b44037a186583ed63b38423706e0d3aeace5371a48efc92b6",
+    "summer_1627411579172214.ply": "7f8c75736dc4c8d7743161bd785707e937b7e1f1d20bf25587591c9c29a9ae10",
+    "summer_1627411579275790.ply": "a5a7f0753d2921301a0634756d65240f19489daec1e130687f8fc26ae2d6e46f",
+    "summer_1627411579379519.ply": "b8b8f78b1c0b218848a87a84ae98f877931dd65458eb2bc05787f310fdf27521",
+    "summer_1627411579483249.ply": "bcf2eb934072eef32dad3d84b38cd56ce4c4f1ee79b6f4ab68b69cbf7cff1e99",
+    "summer_1627411579586947.ply": "923200b598dfb1baaef3cc45fcf65dc6787ce44d9284af2007574587e1c88cfe",
+    "summer_1627411579690676.ply": "b72541ce9384fb3927c7ee204f428cb028cccdae579cab12f5fe27506236acaf",
+    "summer_map.ply": "b43eb541069ba51572a1a50f54795a9d7b5495261252353de8f68480e0585571",
+    "winter_1611678241231445.ply": "5fddc4ba4a825ca927d82e77f6a0e8dfa899d0ff9f2a325aa91b6804057e0e21",
+    "winter_1611678241335083.ply": "43d1fc3ac68552dce93cc5dcb8095758fe1e7fdc40d982d1a3ca29d283a6ae44"
+  },
+  "pairs_json_sha256": "878f0dc10968e550ae22c348901f545749fc95abee462fcc6dee595314338f8a",
+  "binary_sha256": {
+    "gicp": "1129387400c1dbb5f2b0d3c3f6d6c982daa847d7c4604e69d6622efba20d6dbb",
+    "nanoflann": "4383e8e6407d679032f104022701abaca3781e59ce439f3df7b717cc5790d8b3",
+    "threads": "666fb889f284c96504a7d76b4c1e92c691ea66569342a62d91c79026b1c025d6",
+    "lidar": "1a350983bc4245510c97a89aa6a7955427aab7a8a58156eee8d71ac90760a2ce"
+  },
+  "jobs": [
+    [
+      "gicp_autumn.csv",
+      [
+        "work/results-real/bin/gicp",
+        "--pair",
+        "work/datasets/real/autumn_1606417200170288.ply",
+        "work/datasets/real/autumn_1606417200274170.ply",
+        "--truth",
+        "0.9999893427569019 0.004616476861573478 5.013986656765036e-05 0.5955239299031191 -0.0046165195434023105 0.9999889500718439 0.0008874015532840986 0.610185883018397 -4.60426437880624e-05 -0.0008876235677039365 0.9999996050021606 -0.007709182683866167",
+        "--label",
+        "autumn",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "nanoflann_autumn.csv",
+      [
+        "work/results-real/bin/nanoflann",
+        "--input",
+        "work/datasets/real/autumn_1606417200170288.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "lidar_autumn.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/real/autumn_1606417200170288.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "gicp_winter.csv",
+      [
+        "work/results-real/bin/gicp",
+        "--pair",
+        "work/datasets/real/winter_1611678241231445.ply",
+        "work/datasets/real/winter_1611678241335083.ply",
+        "--truth",
+        "0.9999449044948673 -0.005472787515408501 -0.008957486899900094 0.3618894310487328 0.005577113712896194 0.9999164249285383 0.011663574099068309 0.41829494545825774 0.008892906014577893 -0.011712888411584188 0.9998918563863162 -7.092315067186439e-05",
+        "--label",
+        "winter",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "nanoflann_winter.csv",
+      [
+        "work/results-real/bin/nanoflann",
+        "--input",
+        "work/datasets/real/winter_1611678241231445.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "lidar_winter.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/real/winter_1611678241231445.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "gicp_summer.csv",
+      [
+        "work/results-real/bin/gicp",
+        "--pair",
+        "work/datasets/real/summer_1627411578757571.ply",
+        "work/datasets/real/summer_1627411578861240.ply",
+        "--truth",
+        "0.9999999391196654 -8.108549447488377e-05 0.0003393903477062563 0.3685232846536916 8.120560738484312e-05 0.9999999340770189 -0.0003539090378785648 0.37848586765765363 -0.00033936162844329376 0.00035393657673178777 0.9999998797812851 -0.0007566757450564454",
+        "--label",
+        "summer",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "nanoflann_summer.csv",
+      [
+        "work/results-real/bin/nanoflann",
+        "--input",
+        "work/datasets/real/summer_1627411578757571.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "lidar_summer.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/real/summer_1627411578757571.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "gicp_night.csv",
+      [
+        "work/results-real/bin/gicp",
+        "--pair",
+        "work/datasets/real/night_1631664172822685.ply",
+        "work/datasets/real/night_1631664172926499.ply",
+        "--truth",
+        "0.9999804056527438 0.006215761899435482 0.0007433805106596067 0.8144724668645471 -0.006216682266835227 0.9999799046378308 0.0012422488107812707 0.8325046232306729 -0.0007356440493313469 -0.0012468458301648248 0.9999989521011051 -0.020835937518662473",
+        "--label",
+        "night",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "nanoflann_night.csv",
+      [
+        "work/results-real/bin/nanoflann",
+        "--input",
+        "work/datasets/real/night_1631664172822685.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "lidar_night.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/real/night_1631664172822685.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "gicp_spring.csv",
+      [
+        "work/results-real/bin/gicp",
+        "--pair",
+        "work/datasets/real/spring_1619726217522217.ply",
+        "work/datasets/real/spring_1619726217625855.ply",
+        "--truth",
+        "0.9997967739816873 0.020159102233614976 -0.00014605802015056916 0.7773170620547826 -0.020159350670612454 0.999794845016843 -0.001966839669610511 0.7778692818791808 0.00010637833364309808 0.0019693843914622665 0.9999980551024931 -0.00519039661691556",
+        "--label",
+        "spring",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "nanoflann_spring.csv",
+      [
+        "work/results-real/bin/nanoflann",
+        "--input",
+        "work/datasets/real/spring_1619726217522217.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "lidar_spring.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/real/spring_1619726217522217.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "gicp_aeva.csv",
+      [
+        "work/results-real/bin/gicp",
+        "--pair",
+        "work/datasets/real/aeva_1733239599200138.ply",
+        "work/datasets/real/aeva_1733239599300149.ply",
+        "--truth",
+        "0.9999652280399338 -0.00833206469129172 -0.0003455561077339844 0.9854932928311335 0.008333283598457638 0.9999584683752132 0.003690245136242959 -0.0010870972387919116 0.00031479439502547345 -0.0036929964362313735 0.999993131317316 -0.010500219638611002",
+        "--label",
+        "aeva",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "nanoflann_aeva.csv",
+      [
+        "work/results-real/bin/nanoflann",
+        "--input",
+        "work/datasets/real/aeva_1733239599200138.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "lidar_aeva.csv",
+      [
+        "work/build-pcl/apexcloud_lidar_compare",
+        "work/datasets/real/aeva_1733239599200138.ply",
+        "7",
+        "256"
+      ]
+    ],
+    [
+      "threads_summer_map.csv",
+      [
+        "work/results-real/bin/threads",
+        "--input",
+        "work/datasets/real/summer_map.ply",
+        "--queries",
+        "20000",
+        "--repeats",
+        "5"
+      ]
+    ]
+  ],
+  "exit_codes": {
+    "gicp_autumn.csv": 0,
+    "nanoflann_autumn.csv": 0,
+    "lidar_autumn.csv": 0,
+    "gicp_winter.csv": 0,
+    "nanoflann_winter.csv": 0,
+    "lidar_winter.csv": 0,
+    "gicp_summer.csv": 0,
+    "nanoflann_summer.csv": 0,
+    "lidar_summer.csv": 0,
+    "gicp_night.csv": 0,
+    "nanoflann_night.csv": 0,
+    "lidar_night.csv": 0,
+    "gicp_spring.csv": 0,
+    "nanoflann_spring.csv": 0,
+    "lidar_spring.csv": 0,
+    "gicp_aeva.csv": 0,
+    "nanoflann_aeva.csv": 0,
+    "lidar_aeva.csv": 0,
+    "threads_summer_map.csv": 0
+  },
+  "finished_utc": "2026-11-30T01:52:39+00:00",
+  "status": "complete"
+}
