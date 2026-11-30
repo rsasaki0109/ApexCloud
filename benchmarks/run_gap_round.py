@@ -71,6 +71,12 @@ def main():
         ('nanoflann_winter', 'nanoflann', ['--input', scans['winter'], '--queries', '10000', '--repeats', '5', '--radius', '0.5']),
         ('nanoflann_synthetic', 'nanoflann', ['--scenario', 'all', '--queries', '1000', '--repeats', '5', '--radius', '1.0']),
     ]
+    real = work / 'datasets/real'
+    if (real / 'pairs.json').exists():
+        # Real Boreas scans from fetch_boreas_pairs.py (first scan of each pair).
+        for label, seq in json.loads((real / 'pairs.json').read_text())['sequences'].items():
+            jobs.append((f'real_nanoflann_{label}', 'nanoflann', ['--input', real / seq['target_ply'], '--queries', '10000',
+                                                                 '--repeats', '5', '--radius', '0.5']))
     if args.only:
         jobs = [j for j in jobs if any(j[0].startswith(p) for p in args.only)]
     rel = lambda p: str(p.relative_to(work.parent)) if isinstance(p, Path) and p.is_relative_to(work.parent) else str(p)
