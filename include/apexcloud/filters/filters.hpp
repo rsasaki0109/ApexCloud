@@ -2,6 +2,7 @@
 #pragma once
 #include <apexcloud/core/cloud.hpp>
 #include <apexcloud/spatial/kdtree.hpp>
+#include <apexcloud/parallel/parallel.hpp>
 #include <algorithm>
 #include <array>
 #include <numeric>
@@ -232,22 +233,39 @@ template<typename S,typename A,typename B> PointCloud<S> crop_box(const PointClo
  return extract_indices(c,ids);
 }
 // min_neighbors excludes the query point itself, but includes other coincident points.
-template<typename S> PointCloud<S> radius_outlier_removal(const PointCloud<S>&c,double radius,std::size_t min_neighbors){
+// Keeps points with at least `min_neighbors` other points within `radius`
+// (inclusive). `threads` (0 = hardware concurrency) only changes speed.
+template<typename S> PointCloud<S> radius_outlier_removal(const PointCloud<S>&c,double radius,std::size_t min_neighbors,std::size_t threads=1){
  detail::require_finite_cloud(c);if(!std::isfinite(radius)||radius<0)throw std::invalid_argument("radius must be finite and nonnegative");
- KDTree tree(c);std::vector<std::size_t> ids;
- for(std::size_t i=0;i<c.size();++i){auto hits=tree.radius(c.points.col(i),radius);if(hits.size()-1>=min_neighbors)ids.push_back(i);}
+ if(min_neighbors==std::numeric_limits<std::size_t>::max())return extract_indices(c,std::vector<std::size_t>{});
+ KDTree<S> tree(c,16,threads);std::vector<unsigned char> keep(c.size(),0);
+ const std::size_t chunks=std::max<std::size_t>(1,std::min<std::size_t>(c.size(),64));
+ // The point itself is always within the radius, so min_neighbors + 1 hits suffice.
+ parallel_for(chunks,[&](std::size_t chunk){
+  for(auto i=c.size()*chunk/chunks;i<c.size()*(chunk+1)/chunks;++i)
+   keep[i]=tree.radius_count(c.points.col(static_cast<Eigen::Index>(i)),radius,min_neighbors+1)>=min_neighbors+1;
+ },threads==0?0:std::min(threads,chunks));
+ std::vector<std::size_t> ids;for(std::size_t i=0;i<c.size();++i)if(keep[i])ids.push_back(i);
  return extract_indices(c,ids);
 }
 // Threshold = global mean of neighbor distances + multiplier * population deviation.
-template<typename S> PointCloud<S> statistical_outlier_removal(const PointCloud<S>&c,std::size_t k,double multiplier=1.0){
+// `threads` (0 = hardware concurrency) only changes speed; the mean and deviation
+// are accumulated in point order, so the result is identical for any count.
+template<typename S> PointCloud<S> statistical_outlier_removal(const PointCloud<S>&c,std::size_t k,double multiplier=1.0,std::size_t threads=1){
  detail::require_finite_cloud(c);
  if(k==0||!std::isfinite(multiplier)||multiplier<0)throw std::invalid_argument("k must be positive and multiplier nonnegative finite");
  if(c.size()<=1)return c;
- const auto actual=std::min(k,c.size()-1);KDTree tree(c);std::vector<double> means(c.size());
- double mean=0;
- for(std::size_t i=0;i<c.size();++i){auto hits=tree.knn(c.points.col(i),actual+1);double sum=0;std::size_t n=0;
-  for(const auto&h:hits)if(h.index!=i&&n<actual){sum+=std::sqrt(h.squared_distance);++n;}
-  means[i]=sum/static_cast<double>(actual);mean+=means[i]/static_cast<double>(c.size());}
+ const auto actual=std::min(k,c.size()-1);KDTree<S> tree(c,16,threads);std::vector<double> means(c.size());
+ const std::size_t chunks=std::max<std::size_t>(1,std::min<std::size_t>(c.size(),64));
+ parallel_for(chunks,[&](std::size_t chunk){
+  typename KDTree<S>::QueryWorkspace w;w.reserve(actual+1);
+  for(auto i=c.size()*chunk/chunks;i<c.size()*(chunk+1)/chunks;++i){
+   const auto& hits=tree.knn_into(c.points.col(static_cast<Eigen::Index>(i)),actual+1,w);double sum=0;std::size_t n=0;
+   for(const auto&h:hits)if(h.index!=i&&n<actual){sum+=std::sqrt(h.squared_distance);++n;}
+   means[i]=sum/static_cast<double>(actual);
+  }
+ },threads==0?0:std::min(threads,chunks));
+ double mean=0;for(double d:means)mean+=d/static_cast<double>(c.size());
  double variance=0;for(auto d:means)variance+=(d-mean)*(d-mean)/static_cast<double>(c.size());
  const double threshold=mean+multiplier*std::sqrt(variance);std::vector<std::size_t> ids;
  for(std::size_t i=0;i<c.size();++i)if(means[i]<=threshold)ids.push_back(i);
