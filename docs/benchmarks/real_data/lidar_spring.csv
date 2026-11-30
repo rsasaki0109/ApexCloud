@@ -1,0 +1,14 @@
+algorithm,library,dataset,input_n,work_n,threads,warmups,repeats,median_ns,min_ns,max_ns,checksum,equivalence_verified,validation
+snapshot_build_plus_probe,apexcloud,boreas_first_scan,202805,202805,1,1,7,37683156,34234978,39300537,202805.00241900029,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud,boreas_first_scan,202805,256,1,1,7,268122,259188,371070,603.20672264354232,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud_workspace,boreas_first_scan,202805,256,1,1,7,256062,244751,277260,603.20672264354232,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,small_gicp,boreas_first_scan,202805,202805,1,1,7,53265581,51861804,57440073,202805.00241900029,true,all_queries_exhaustive_knn10
+knn10_queries,small_gicp,boreas_first_scan,202805,256,1,1,7,489765,452842,664384,603.20672264354232,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,pcl,boreas_first_scan,202805,202805,1,1,7,35236995,34276162,37599093,202805.00241900049,true,all_queries_exhaustive_knn10
+knn10_queries,pcl,boreas_first_scan,202805,256,1,1,7,395651,376144,432415,603.20672311861563,true,all_queries_exhaustive_knn10
+voxel_centroid_leaf0.5,apexcloud,boreas_first_scan,202805,202805,1,1,7,7733483,7488168,8130662,-452244.30191481381,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,small_gicp,boreas_first_scan,202805,202805,1,1,7,20429997,19521607,29753738,-452244.30191481125,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,pcl,boreas_first_scan,202805,202805,1,1,7,9628158,9202327,10809030,-452244.30209440255,true,all_voxel_keys_and_centroids_float_tolerance
+voxel_centroid_leaf2,apexcloud,boreas_first_scan,202805,202805,1,1,7,6719869,6460285,7032257,-153872.96703149015,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,small_gicp,boreas_first_scan,202805,202805,1,1,7,16245106,15227330,16712521,-153872.96703149029,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,pcl,boreas_first_scan,202805,202805,1,1,7,6186622,6106771,6731092,-153872.9669254607,true,all_voxel_keys_and_centroids_float_tolerance

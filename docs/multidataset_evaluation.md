@@ -1,5 +1,9 @@
 # Evaluation on additional LiDAR scans
 
+> **Erratum (Aeva):** the Aeva fixture used here was decoded with the wrong record
+> layout, so its Aeva rows and Aeva-specific findings are withdrawn. See
+> [the erratum](aeva_layout_erratum.md) and the [real-data evaluation](real_data_evaluation.md).
+
 Earlier results all used one Boreas Velodyne scan. This phase repeats the main
 comparisons on two more hash-pinned CC BY 4.0 Boreas scans, fetched with
 `benchmarks/fetch_lidar_sample.py --scan winter|aeva`:
@@ -8,7 +12,7 @@ comparisons on two more hash-pinned CC BY 4.0 Boreas scans, fetched with
 |---|---|---:|---|
 | `first` (existing) | Velodyne Alpha Prime, 128 beams, autumn 2020 | 213,346 | [provenance](benchmarks/lidar_boreas_provenance.json) |
 | `winter` | same Velodyne, snowy January 2021 sequence | 168,027 | [provenance](benchmarks/lidar_winter_provenance.json) |
-| `aeva` | Aeva FMCW LiDAR, Boreas Road Trip sequence, December 2024 | 114,960 | 55,171 points lie beyond 1 km (up to 1.3×10⁸ m); [provenance](benchmarks/lidar_aeva_provenance.json) |
+| `aeva` | Aeva FMCW LiDAR, Boreas Road Trip sequence, December 2024 | 114,960 | 55,171 points lie beyond 1 km (up to 1.3×10⁸ m); [provenance as misread](benchmarks/lidar_aeva_provenance_misread_28byte.json); withdrawn, see the [erratum](aeva_layout_erratum.md) |
 
 The PLY conversion keeps every field bit-for-bit. The `first` PLY is
 byte-identical to the earlier fixture.

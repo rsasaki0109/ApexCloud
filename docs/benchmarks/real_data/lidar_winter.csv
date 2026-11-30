@@ -1,0 +1,14 @@
+algorithm,library,dataset,input_n,work_n,threads,warmups,repeats,median_ns,min_ns,max_ns,checksum,equivalence_verified,validation
+snapshot_build_plus_probe,apexcloud,boreas_first_scan,225561,225561,1,1,7,40643063,38971250,64787459,225561.00196256669,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud,boreas_first_scan,225561,256,1,1,7,312406,281392,401758,155.42486710268059,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud_workspace,boreas_first_scan,225561,256,1,1,7,289889,271921,360934,155.42486710268059,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,small_gicp,boreas_first_scan,225561,225561,1,1,7,64459518,59503440,76017521,225561.00196256669,true,all_queries_exhaustive_knn10
+knn10_queries,small_gicp,boreas_first_scan,225561,256,1,1,7,631400,612343,1205187,155.42486710268059,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,pcl,boreas_first_scan,225561,225561,1,1,7,40499484,37843938,43757296,225561.00196256675,true,all_queries_exhaustive_knn10
+knn10_queries,pcl,boreas_first_scan,225561,256,1,1,7,453163,413604,646534,155.42486594405727,true,all_queries_exhaustive_knn10
+voxel_centroid_leaf0.5,apexcloud,boreas_first_scan,225561,225561,1,1,7,8140975,7945438,8893826,-35275.205503112491,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,small_gicp,boreas_first_scan,225561,225561,1,1,7,22225159,19661581,25742475,-35275.205503111494,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,pcl,boreas_first_scan,225561,225561,1,1,7,11187121,9511607,13600281,-35275.205272003834,true,all_voxel_keys_and_centroids_float_tolerance
+voxel_centroid_leaf2,apexcloud,boreas_first_scan,225561,225561,1,1,7,6569924,6471291,7039689,-3832.6390036570488,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,small_gicp,boreas_first_scan,225561,225561,1,1,7,15647866,15561753,15864645,-3832.639003657082,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,pcl,boreas_first_scan,225561,225561,1,1,7,6494770,6425802,7479596,-3832.638902528834,true,all_voxel_keys_and_centroids_float_tolerance

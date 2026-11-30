@@ -1,0 +1,35 @@
+{
+  "points": 114960,
+  "bounds_min_m": [
+    -73.9538345336914,
+    -73.64569091796875,
+    -73.9538345336914
+  ],
+  "bounds_max_m": [
+    124981616.0,
+    99580592.0,
+    120786448.0
+  ],
+  "ply_sha256": "fd0f8de0c333fe26a8fa3300c56fb7432144520f861ae8d92b8db20324d4baf9",
+  "source_fields": [
+    "x",
+    "y",
+    "z",
+    "intensity",
+    "doppler",
+    "laser_number",
+    "relative_time"
+  ],
+  "sensor": "Aeva FMCW LiDAR (Boreas Road Trip sequences)",
+  "source_record": "7 little-endian IEEE-754 float32 values (28 bytes)",
+  "conversion": "PLY header prepended; payload bit-for-bit unchanged; all fields finite",
+  "url": "https://boreas.s3.us-west-2.amazonaws.com/boreas-2024-12-03-10-24/aeva/1733239500199995.bin",
+  "sha256": "015d248f62a9810f6166f60f8f0a77deac5ee562689d405d89f20c2a90642407",
+  "source_size_bytes": 3218880,
+  "data_license": "CC-BY-4.0",
+  "attribution": "Boreas: A Multi-Season Autonomous Driving Dataset, Keenan Burnett et al., ASRL, University of Toronto",
+  "license_url": "https://github.com/utiasASRL/pyboreas/blob/8e100ff82ecd4992511da61b016398dbd230f205/DATA_LICENSE.md",
+  "format_reference_url": "https://github.com/utiasASRL/pyboreas/blob/8e100ff82ecd4992511da61b016398dbd230f205/DATA_REFERENCE.md",
+  "s3_version_id": null,
+  "immutability": "S3 URL has no version ID; SHA256 pins exact bytes and changed data is rejected"
+}
