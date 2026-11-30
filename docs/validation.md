@@ -229,3 +229,11 @@ dominant value, sorted and reverse-sorted input, six distinct points and mixed
 `nearest` and k40 against the exhaustive oracle. The before/after runner exited 0
 for every job, after its own thread-equivalence, nanoflann/oracle and GICP
 accuracy checks. [Report](kdtree_gap_followup.md).
+
+## Lattice unchecked-search follow-up
+
+All 12 suites pass in all seven configurations. New tests compare the unchecked
+lattice path against the oracle at the lattice bounds (±2⁻⁴⁵⁹, ±2⁵⁰⁰). They also
+check that one off-lattice point or query keeps the checked path, including a
+2⁻⁵²² delta. A build that forces the unchecked path fails the suite. The recorded
+GICP/nanoflann runs exited 0 after their own accuracy and equivalence checks.

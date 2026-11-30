@@ -1,0 +1,148 @@
+{
+  "baseline_commit": "ed6384ed326d664e4597e08f14b61477c8ed727e",
+  "candidate_commit": "9ccfa0c29d27d5f87bb5e97a4af2564535c15e46",
+  "candidate_worktree_dirty": false,
+  "nanoflann_commit": "79c9a8ad8b80bf32add3be4529a5bda250fd276b",
+  "small_gicp_commit": "fa0cfc983417c044b6036f71dfa448038bb9c820",
+  "started_utc": "2026-11-30T00:16:33+00:00",
+  "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "flags": "-O3 -DNDEBUG -std=c++20 -pthread; no fast-math or architecture flags; same command for both versions",
+  "eigen": "3.4.0 (distribution libeigen3-dev)",
+  "os": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Processor @ 2.10GHz\nCPU family:                              6\nModel:                                   207\nThread(s) per core:                      1\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                2\nBogoMIPS:                                4200.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               128 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                260 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "host": "shared cloud VM (4 vCPUs); no affinity; dynamic frequency; jobs sequential; baseline/candidate alternate within each round; each harness has its own warmup",
+  "rounds": 2,
+  "fixture_sha256": {
+    "first": "999463f5cdbe17009bc8b38411af5f1be59640da39ab1b0e302b8a23b1236382",
+    "winter": "0d301d2f3d06ec2bceaa162a6ea28fc9067f0867ed0296b64ba47e91f9850480",
+    "aeva": "fd0f8de0c333fe26a8fa3300c56fb7432144520f861ae8d92b8db20324d4baf9"
+  },
+  "binary_sha256": {
+    "threads_baseline": "13b23c4096c6fa50266d39d0952b07a1c9f6fcc61d2abfc80a68ba928e4843a7",
+    "threads_candidate": "666fb889f284c96504a7d76b4c1e92c691ea66569342a62d91c79026b1c025d6",
+    "nanoflann_baseline": "8174236edc5032fc2f4fa068e3226b74018a4bd92ab6d43d990119b83c604c67",
+    "nanoflann_candidate": "4383e8e6407d679032f104022701abaca3781e59ce439f3df7b717cc5790d8b3",
+    "gicp_baseline": "574068cabcffd7b058ffc4f5304c1ab411eb953701f6b8b25ccf6dae0f834c82",
+    "gicp_candidate": "56e638cf9578a8e2ccca5e1fd6f77c2a49a675ef19a3219f1edb39863c2c2a74"
+  },
+  "jobs": [
+    [
+      "gicp_first",
+      "gicp",
+      [
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "gicp_winter",
+      "gicp",
+      [
+        "--input",
+        "work/datasets/boreas/boreas_winter_scan.ply",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "gicp_aeva",
+      "gicp",
+      [
+        "--input",
+        "work/datasets/boreas/boreas_aeva_scan.ply",
+        "--repeats",
+        "5"
+      ]
+    ],
+    [
+      "nanoflann_aeva",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/boreas/boreas_aeva_scan.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "nanoflann_first",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/boreas/boreas_first_scan.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "nanoflann_winter",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/boreas/boreas_winter_scan.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "nanoflann_synthetic",
+      "nanoflann",
+      [
+        "--scenario",
+        "all",
+        "--queries",
+        "1000",
+        "--repeats",
+        "5",
+        "--radius",
+        "1.0"
+      ]
+    ]
+  ],
+  "exit_codes": {
+    "gicp_first_baseline_r0": 0,
+    "gicp_first_candidate_r0": 0,
+    "gicp_winter_baseline_r0": 0,
+    "gicp_winter_candidate_r0": 0,
+    "gicp_aeva_baseline_r0": 0,
+    "gicp_aeva_candidate_r0": 0,
+    "nanoflann_aeva_baseline_r0": 0,
+    "nanoflann_aeva_candidate_r0": 0,
+    "nanoflann_first_baseline_r0": 0,
+    "nanoflann_first_candidate_r0": 0,
+    "nanoflann_winter_baseline_r0": 0,
+    "nanoflann_winter_candidate_r0": 0,
+    "nanoflann_synthetic_baseline_r0": 0,
+    "nanoflann_synthetic_candidate_r0": 0,
+    "gicp_first_candidate_r1": 0,
+    "gicp_first_baseline_r1": 0,
+    "gicp_winter_candidate_r1": 0,
+    "gicp_winter_baseline_r1": 0,
+    "gicp_aeva_candidate_r1": 0,
+    "gicp_aeva_baseline_r1": 0,
+    "nanoflann_aeva_candidate_r1": 0,
+    "nanoflann_aeva_baseline_r1": 0,
+    "nanoflann_first_candidate_r1": 0,
+    "nanoflann_first_baseline_r1": 0,
+    "nanoflann_winter_candidate_r1": 0,
+    "nanoflann_winter_baseline_r1": 0,
+    "nanoflann_synthetic_candidate_r1": 0,
+    "nanoflann_synthetic_baseline_r1": 0
+  },
+  "finished_utc": "2026-11-30T01:16:19+00:00",
+  "status": "complete"
+}
