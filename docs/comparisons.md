@@ -2,7 +2,24 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: real-data evaluation (six Boreas sequences)
+## Current: real-sequence odometry and point features
+
+On real Boreas data, ratios to the competitor measured in the same process:
+- **Odometry (100 consecutive frames, scan to scan):** ApexCloud and small_gicp
+  produce the same trajectory, differing by at most 1.8e-9 m (summer Velodyne)
+  and 0.85 mm (Aeva). ApexCloud is 0.93–0.97× of small_gicp per pair
+  single-threaded, and four threads are 2.6–2.8× faster.
+- **Against PCL 1.14 on six scans:**
+  - normals agree to a median angle of about 1e-7 rad, at 0.94–0.96× of PCL's
+    time on Velodyne (four threads 0.70–0.87× of PCL OMP);
+  - statistical and radius outlier removal keep identical point sets, in
+    0.74–0.84× and 0.23–0.31× of PCL's time;
+  - the new FPFH matches PCL's histograms for 99.6–100% of points (L1 < 0.1) in
+    0.44–0.63× of PCL's time.
+
+[Report](odometry_and_features.md).
+
+## Earlier: real-data evaluation (six Boreas sequences)
 
 On real data only (five Velodyne sequences, the Aeva FMCW scan read with its
 documented layout, and a real two-million-point map), ratios to the competitor

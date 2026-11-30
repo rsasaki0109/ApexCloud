@@ -33,8 +33,8 @@ See [research](docs/research.md), [architecture](docs/architecture.md) and
 | Core | float/double PointCloud, const-safe strided PointCloudView, named component channels, bounds, compensated centroid/population covariance, affine transform, in-place/reusable-output transform, concatenate, indexed extraction | Exact heterogeneous typed channels; complete reusable-output API for all algorithms |
 | I/O | PCD ASCII/binary; PLY ASCII/binary little/big-endian readers; little-endian writers; scalar attributes | PCD binary_compressed, PCD COUNT>1, mesh preservation, packed RGB bit semantics |
 | Filtering | Exact voxel centroid, representative voxel sampling, spatial uniform sampling, index-stride sampling, seeded random sampling, pass-through, crop box, statistical/radius outlier removal, NaN/Inf removal, farthest point sampling | Bounded-memory streaming approximate voxel centroid |
-| Spatial | Exact KD-tree and real octree nearest/kNN/radius, KD batch queries and reusable kNN workspace, incremental spatial hash grid with stable IDs, voxel hash map, two-level sparse 8³-block voxel grid | Incremental KD/octree mutation, lock-free concurrent updates |
-| Geometry/features | PCA, neighborhood normal/covariance-based curvature, point-to-line/plane distances, voxel occupancy change detection | FPFH, PFH, SHOT, ISS, convex hull |
+| Spatial | Exact KD-tree and real octree nearest/kNN/radius, capped radius count, KD batch queries and reusable kNN workspace, incremental spatial hash grid with stable IDs, voxel hash map, two-level sparse 8³-block voxel grid | Incremental KD/octree mutation, lock-free concurrent updates |
+| Geometry/features | PCA, neighborhood normal/covariance-based curvature, FPFH (33-bin, threaded, deterministic), point-to-line/plane distances, voxel occupancy change detection | PFH, SHOT, ISS, convex hull |
 | Segmentation | Seeded plane RANSAC with TLS refinement, Euclidean clustering, DBSCAN | Generic model RANSAC, line/sphere/cylinder models, region growing, ground extraction |
 | Registration | Rigid point-to-point ICP, plane-to-plane GICP (threaded, deterministic), distance correspondence rejection, final RMSE/fitness | Point-to-plane ICP, VGICP, NDT, robust kernels, global registration |
 | Advanced | Lossless XOR/varint compression with CRC32, incremental point/hash updates, voxel change detection | Probabilistic occupancy mapping, ray casting, surface reconstruction |
@@ -161,6 +161,7 @@ Published local data, environment and limitations:
 - [Threaded construction, GICP and Aeva follow-up](docs/kdtree_gap_followup.md)
 - [Real-data evaluation (six Boreas sequences, real GICP pairs)](docs/real_data_evaluation.md)
 - [Erratum: Aeva fixture record layout](docs/aeva_layout_erratum.md)
+- [Real-sequence odometry and point features vs PCL](docs/odometry_and_features.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
