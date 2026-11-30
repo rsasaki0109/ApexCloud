@@ -1,0 +1,142 @@
+{
+  "baseline_commit": "a52adf3375966737bc1925e397282f9e7a961d54",
+  "candidate_commit": "b381f0f6dabae3bf6a672f75b640d17cd69ed5a7",
+  "candidate_worktree_dirty": false,
+  "nanoflann_commit": "79c9a8ad8b80bf32add3be4529a5bda250fd276b",
+  "small_gicp_commit": "fa0cfc983417c044b6036f71dfa448038bb9c820",
+  "started_utc": "2026-11-30T06:33:34+00:00",
+  "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "flags": "-O3 -DNDEBUG -std=c++20 -pthread; no fast-math or architecture flags; same command for both versions",
+  "eigen": "3.4.0 (distribution libeigen3-dev)",
+  "os": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Processor @ 2.30GHz\nCPU family:                              6\nModel:                                   173\nThread(s) per core:                      1\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                1\nBogoMIPS:                                4600.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid bus_lock_detect cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               256 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                504 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "host": "shared cloud VM (4 vCPUs); no affinity; dynamic frequency; jobs sequential; baseline/candidate alternate within each round; each harness has its own warmup",
+  "rounds": 2,
+  "fixture_sha256": {
+    "first": "999463f5cdbe17009bc8b38411af5f1be59640da39ab1b0e302b8a23b1236382",
+    "winter": "0d301d2f3d06ec2bceaa162a6ea28fc9067f0867ed0296b64ba47e91f9850480",
+    "aeva": "e3e69ca932a0da481dc7ac2a949139ce7b235990868451b465335003667e7a85"
+  },
+  "binary_sha256": {
+    "threads_baseline": "666fb889f284c96504a7d76b4c1e92c691ea66569342a62d91c79026b1c025d6",
+    "threads_candidate": "c5fe673ca160d6be7b4a5471f745bd53b5ffe73cdcab8adb9f644f312f7cc84b",
+    "nanoflann_baseline": "4383e8e6407d679032f104022701abaca3781e59ce439f3df7b717cc5790d8b3",
+    "nanoflann_candidate": "a095b4aad7dd5cf0f353a104cbd1c14054e7fd440776d2d79b78ae2b015a2b46",
+    "gicp_baseline": "1129387400c1dbb5f2b0d3c3f6d6c982daa847d7c4604e69d6622efba20d6dbb",
+    "gicp_candidate": "a26891c452e83007c57fd5ddd554992826acfe753e8889589f2536d68f20c26a"
+  },
+  "jobs": [
+    [
+      "real_nanoflann_autumn",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/real/autumn_1606417200170288.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "real_nanoflann_winter",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/real/winter_1611678241231445.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "real_nanoflann_summer",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/real/summer_1627411578757571.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "real_nanoflann_night",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/real/night_1631664172822685.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "real_nanoflann_spring",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/real/spring_1619726217522217.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ],
+    [
+      "real_nanoflann_aeva",
+      "nanoflann",
+      [
+        "--input",
+        "work/datasets/real/aeva_1733239599200138.ply",
+        "--queries",
+        "10000",
+        "--repeats",
+        "5",
+        "--radius",
+        "0.5"
+      ]
+    ]
+  ],
+  "exit_codes": {
+    "real_nanoflann_autumn_baseline_r0": 0,
+    "real_nanoflann_autumn_candidate_r0": 0,
+    "real_nanoflann_winter_baseline_r0": 0,
+    "real_nanoflann_winter_candidate_r0": 0,
+    "real_nanoflann_summer_baseline_r0": 0,
+    "real_nanoflann_summer_candidate_r0": 0,
+    "real_nanoflann_night_baseline_r0": 0,
+    "real_nanoflann_night_candidate_r0": 0,
+    "real_nanoflann_spring_baseline_r0": 0,
+    "real_nanoflann_spring_candidate_r0": 0,
+    "real_nanoflann_aeva_baseline_r0": 0,
+    "real_nanoflann_aeva_candidate_r0": 0,
+    "real_nanoflann_autumn_candidate_r1": 0,
+    "real_nanoflann_autumn_baseline_r1": 0,
+    "real_nanoflann_winter_candidate_r1": 0,
+    "real_nanoflann_winter_baseline_r1": 0,
+    "real_nanoflann_summer_candidate_r1": 0,
+    "real_nanoflann_summer_baseline_r1": 0,
+    "real_nanoflann_night_candidate_r1": 0,
+    "real_nanoflann_night_baseline_r1": 0,
+    "real_nanoflann_spring_candidate_r1": 0,
+    "real_nanoflann_spring_baseline_r1": 0,
+    "real_nanoflann_aeva_candidate_r1": 0,
+    "real_nanoflann_aeva_baseline_r1": 0
+  },
+  "finished_utc": "2026-11-30T07:30:39+00:00",
+  "status": "complete"
+}

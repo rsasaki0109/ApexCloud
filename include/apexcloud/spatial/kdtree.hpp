@@ -5,6 +5,7 @@
 #include <apexcloud/parallel/parallel.hpp>
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -229,14 +230,15 @@ template <typename Scalar = float> class KDTree {
   // with nth_element on the remainder.
   static void select_median(BuildRecord* records,std::size_t first,std::size_t mid,std::size_t last,int axis,std::size_t workers) {
     auto lo=first,hi=last;
-    constexpr std::size_t kSample=1024,kMargin=64;
+    constexpr std::size_t kSample=1024,kMargin=64,kMaxSample=kSample;
     while(hi-lo>=kParallelBuildMin){
       const auto n=hi-lo;
-      std::array<double,kSample> sample;
-      for(std::size_t i=0;i<kSample;++i)sample[i]=records[lo+(2*i+1)*n/(2*kSample)].p[axis];
-      std::sort(sample.begin(),sample.end());
-      const auto rank=(mid-lo)*kSample/n;
-      const double p1=sample[rank>kMargin?rank-kMargin:0],p2=sample[std::min(kSample-1,rank+kMargin)];
+      constexpr std::size_t count=kSample,margin=kMargin;
+      std::array<double,kMaxSample> sample;
+      for(std::size_t i=0;i<count;++i)sample[i]=records[lo+(2*i+1)*n/(2*count)].p[axis];
+      std::sort(sample.begin(),sample.begin()+count);
+      const auto rank=(mid-lo)*count/n;
+      const double p1=sample[rank>margin?rank-margin:0],p2=sample[std::min(count-1,rank+margin)];
       const auto a=block_partition(records,lo,hi,[axis,p1](const BuildRecord& r){return r.p[axis]<p1;},workers);
       if(mid<a){hi=a;continue;}
       const auto b=block_partition(records,a,hi,[axis,p2](const BuildRecord& r){return r.p[axis]<=p2;},workers);
@@ -587,6 +589,54 @@ template <typename Scalar = float> class KDTree {
     offset[n.axis]=previous;
     return ok;
   }
+  // Radius results lie in [0, r2]. floor(d * m / r2) is nondecreasing in d, so a
+  // counting sort into m buckets followed by an exact (distance, index)
+  // insertion sort inside each bucket gives the lexicographic order. Squared
+  // distances of points on surfaces are roughly uniform in [0, r2], so buckets
+  // hold about one point each; small outputs and crowded buckets use a
+  // comparison sort, so the worst case stays O(n log n).
+  template<class Workspace> static void sort_radius_results(std::vector<Neighbor>& out,double r2,Workspace& w) {
+    const std::size_t n=out.size();
+    if(n<48||!(r2>0)||n>std::numeric_limits<std::uint32_t>::max()){sort_by_distance_then_index(out);return;}
+    const double scale=static_cast<double>(n)/r2;
+    if(!std::isfinite(scale)){sort_by_distance_then_index(out);return;}
+    // d <= r2, so d*scale is finite and at most about n.
+    auto bucket=[&](double d){return std::min(n-1,static_cast<std::size_t>(d*scale));};
+    auto& counts=w.buckets_;counts.assign(n+1,0);
+    for(const auto& x:out)++counts[bucket(x.squared_distance)+1];
+    for(std::size_t b=0;b<n;++b)counts[b+1]+=counts[b];
+    auto& sorted=w.sorted_;sorted.resize(n);
+    for(const auto& x:out)sorted[counts[bucket(x.squared_distance)]++]=x;
+    // counts[b] is now the end of bucket b; insertion sort is local to buckets
+    // because elements never move across a bucket boundary.
+    std::size_t begin=0;
+    for(std::size_t b=0;b<n;++b){
+      const std::size_t end=counts[b];
+      if(end-begin>16){  // crowded bucket (ties, clustered distances): O(m log m)
+        std::sort(sorted.begin()+static_cast<std::ptrdiff_t>(begin),sorted.begin()+static_cast<std::ptrdiff_t>(end),plain_less);
+        begin=end;continue;
+      }
+      for(std::size_t i=begin+1;i<end;++i){
+        const Neighbor x=sorted[i];std::size_t j=i;
+        while(j>begin&&plain_less(x,sorted[j-1])){sorted[j]=sorted[j-1];--j;}
+        sorted[j]=x;
+      }
+      begin=end;
+    }
+    out.swap(sorted);
+  }
+  // (distance, index) order: a distance-only sort, then index order inside the
+  // (rare) runs of equal distances. Same result as one lexicographic sort.
+  static void sort_by_distance_then_index(std::vector<Neighbor>& out) {
+    std::sort(out.begin(),out.end(),[](const Neighbor& a,const Neighbor& b){return a.squared_distance<b.squared_distance;});
+    for(std::size_t i=0;i+1<out.size();){
+      std::size_t j=i+1;
+      while(j<out.size()&&out[j].squared_distance==out[i].squared_distance)++j;
+      if(j-i>1)std::sort(out.begin()+static_cast<std::ptrdiff_t>(i),out.begin()+static_cast<std::ptrdiff_t>(j),
+                         [](const Neighbor& a,const Neighbor& b){return a.index<b.index;});
+      i=j;
+    }
+  }
   // True when the stored distance of reordered point `pos` is its plain value.
   bool ordinary_point(std::size_t pos,const Eigen::Vector3d& q,double plain) const {
     const double* p=points_.data()+3*pos;
@@ -621,7 +671,8 @@ template <typename Scalar = float> class KDTree {
     if(!search_radius_plain<Checked>(near,q,r2,limit,out,offset)&&Checked)return false;
     const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
     bool ok=true;
-    if(may_contain(offset,q,n,r2))ok=search_radius_plain<Checked>(far,q,r2,limit,out,offset);
+    // r2 is ordinary (exponent 0) on this path, so the plain cell test is exact.
+    if(may_contain_plain(offset,q,n,r2.value))ok=search_radius_plain<Checked>(far,q,r2,limit,out,offset);
     offset[n.axis]=previous;
     return ok;
   }
@@ -660,6 +711,8 @@ public:
     friend class KDTree;
     std::vector<Candidate> candidates_;
     std::vector<Neighbor> results_;
+    std::vector<Neighbor> sorted_;          // radius bucket-sort output
+    std::vector<std::uint32_t> buckets_;   // radius bucket counts
   public:
     void reserve(std::size_t k) {candidates_.reserve(k);results_.reserve(k);}
   };
@@ -786,8 +839,7 @@ public:
       const bool done=lattice_query(v)?(search_radius_plain<false>(root_,v,r2,r2.value,out,offset),true)
                                       :search_radius_plain(root_,v,r2,plain_limit(r2),out,offset);
       if(done){
-        std::sort(out.begin(),out.end(),[](const Neighbor& a,const Neighbor& b){
-          return a.squared_distance<b.squared_distance||(a.squared_distance==b.squared_distance&&a.index<b.index);});
+        sort_radius_results(out,r2.value,workspace);
         return out;
       }
       out.clear();
