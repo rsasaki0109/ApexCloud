@@ -127,3 +127,62 @@ concurrent in-place build (leaf 10) as reference.
 - **GICP single thread:** 0.99–1.07× of small_gicp, with identical poses.
 - **Against PCL:** build + probe 0.95–1.08 and 2 m voxels 0.93–1.09. ApexCloud is
   ahead for k10 and 0.5 m voxels.
+
+## Follow-up: radius result sorting
+
+Sorting the radius output by (distance, index) took 23 of 39 ms of the Aeva
+radius 0.5 m queries (about 94 results each). The plain radius path now sorts as
+follows:
+- **Bucket pass:** a counting sort into n buckets by floor(d·n/r²). This key is
+  nondecreasing in d because every result lies in [0, r²].
+- **Within buckets:** an exact (distance, index) sort inside each bucket.
+- **Fallback:** outputs under 48 results, a nonfinite bucket scale and crowded
+  buckets (over 16 entries) use comparison sorts, so the worst case stays
+  O(n log n).
+
+The radius fast path also uses the plain cell test. Results are unchanged.
+
+New tests cover:
+- thousands of results;
+- 200 coincident points;
+- radii of 0, 2⁻⁵¹¹ (bucket scale overflows) and 2⁻⁵⁰⁰;
+- ordinary radii, all against the oracle.
+
+Removing either in-bucket sort makes the suite fail.
+
+Recorded A/B on the same six real scans (`run_gap_round.py --only real_nanoflann`)
+compared baseline `a52adf3` with candidate `b381f0f`. It ran two alternating
+rounds, 10,000 probes, radius 0.5 m.
+
+| Scan | Radius before → after, ms | Radius vs nanoflann before → after (same process) |
+|---|---|---|
+| autumn | 52.8 → 34.8 | 0.90 → 0.61 |
+| winter | 154.8 → 79.7 | 0.90 → 0.49 |
+| summer | 35.0 → 26.4 | 0.89 → 0.66 |
+| night | 24.6 → 20.7 | 0.95 → 0.73 |
+| spring | 80.8 → 45.5 | 0.95 → 0.54 |
+| aeva | 42.1 → 26.4 | 1.02 → 0.63 |
+
+Other query types are unchanged within noise. In the same runs, Aeva k10 was
+1.02–1.04 with the median rule and 0.92–0.95 with midpoint.
+
+### Construction with the median rule (not closed)
+
+A phase profile of the autumn scan (single thread) breaks down as:
+- median selection: 21 ms;
+- boxes: 4.5 ms;
+- record fill: 5 ms;
+- final layout copy: 2.6 ms.
+
+The selection does an exact median per node: `nth_element`, about 2–3 passes.
+nanoflann's midpoint split is one partition per node. Two faster-selection
+variants measured no gain:
+- extending the two-pivot narrowing to ranges of 128–8,192 points;
+- a one-pass three-way partition.
+
+Median-rule construction therefore stays 1.08–1.35× of nanoflann in these runs.
+The midpoint rule, with identical query results, builds in 0.80–1.01× of
+nanoflann's time. It is the option for construction-bound workloads.
+
+Evidence: [raw CSVs, stderr and environment](benchmarks/gap_round3/) and the
+[summary](benchmarks/gap_round3/gap_round3_summary.csv).

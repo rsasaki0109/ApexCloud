@@ -252,3 +252,10 @@ GICP/nanoflann runs exited 0 after their own accuracy and equivalence checks.
   - bit-identical nanoflann distances and the exhaustive oracle;
   - PCL/small_gicp k10 and voxel oracles (all pass on every scan);
   - thread equivalence.
+
+## Radius bucket-sort follow-up
+
+All 12 suites pass in all seven configurations. The new radius test covers
+thousands of results, coincident points, radii 0, 2⁻⁵¹¹ and 2⁻⁵⁰⁰, and ordinary
+radii, all against the oracle. Mutations of either in-bucket sort fail it. The
+real-scan A/B runner exited 0 after nanoflann bit-identity and oracle checks.
