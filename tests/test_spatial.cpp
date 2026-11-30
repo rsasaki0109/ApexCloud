@@ -438,5 +438,25 @@ int main(){
    }
   }
  }
+ // Radius results sorted by distance buckets: many results, crowded buckets
+ // (coincident points), tiny radii where the bucket scale overflows, and
+ // ordinary radii must give exactly the (distance, index) oracle order.
+ {
+  PointCloud<double> cloud(3400);std::uniform_real_distribution<double> near(-1.0,1.0);
+  for(std::size_t i=0;i<cloud.size();++i)
+   cloud.points.col(i)=i%17==0?Eigen::Vector3d(1,2,3):Eigen::Vector3d(1+near(rng),2+near(rng),3+near(rng)*0.1);
+  const KDTree tree(cloud,16,1);
+  for(int trial=0;trial<12;++trial){
+   const Eigen::Vector3d q=trial<4?Eigen::Vector3d(1,2,3):Eigen::Vector3d(1+near(rng),2+near(rng),3);
+   for(double r:{0.0,std::ldexp(1.0,-511),std::ldexp(1.0,-500),0.05,0.3,1.0,3.0}){
+    using Scaled=detail::ScaledSquaredDistance;std::vector<std::pair<Scaled,std::size_t>> oracle;
+    const auto r2=detail::scaled_square(r);
+    for(std::size_t i=0;i<cloud.size();++i){const auto d=detail::wide_squared_distance(cloud.points.col(i),q);if(d<=r2)oracle.push_back({d,i});}
+    std::sort(oracle.begin(),oracle.end(),[](const auto&x,const auto&y){return x.first<y.first||(x.first==y.first&&x.second<y.second);});
+    const auto& hits=tree.radius_into(q,r,workspace);check(hits.size()==oracle.size());
+    for(std::size_t i=0;i<hits.size()&&i<oracle.size();++i)check(hits[i].index==oracle[i].second&&hits[i].squared_distance==double(oracle[i].first));
+   }
+  }
+ }
  std::cout<<"spatial tests passed\n";
 }
