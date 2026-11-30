@@ -458,5 +458,25 @@ int main(){
    }
   }
  }
+ // radius_count equals radius_into(...).size(), capped, on lattice clouds (count
+ // path) and off-lattice clouds (fallback), including coincident points.
+ {
+  std::uniform_real_distribution<double> u(-2.0,2.0);
+  for(int variant=0;variant<2;++variant){
+   PointCloud<double> cloud(2500);
+   for(std::size_t i=0;i<cloud.size();++i)cloud.points.col(i)=i%9==0?Eigen::Vector3d(0.5,0.5,0):Eigen::Vector3d(u(rng),u(rng),u(rng)*0.2);
+   if(variant==1)cloud.points(0,3)=std::ldexp(1.0,-470);  // off lattice
+   const KDTree tree(cloud,8,1);
+   for(int trial=0;trial<30;++trial){
+    const Eigen::Vector3d q=trial%5==0?Eigen::Vector3d(0.5,0.5,0):Eigen::Vector3d(u(rng),u(rng),0);
+    for(double r:{0.0,0.05,0.3,1.0,5.0}){
+     const auto full=tree.radius_into(q,r,workspace).size();
+     check(tree.radius_count(q,r)==full);
+     for(std::size_t cap:{std::size_t(0),std::size_t(1),std::size_t(6),full,full+3})check(tree.radius_count(q,r,cap)==std::min(full,cap));
+    }
+   }
+   invalid([&]{tree.radius_count(Eigen::Vector3d(0,0,0),-1.0);});
+  }
+ }
  std::cout<<"spatial tests passed\n";
 }

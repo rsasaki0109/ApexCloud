@@ -134,5 +134,34 @@ int main(){
    }
   }
  }
+ // Outlier filters against brute-force oracles, and identical output for any
+ // thread count on a cloud large enough for threaded construction.
+ {
+  std::mt19937_64 rng(77);std::uniform_real_distribution<double> u(-3,3);
+  PointCloud<double> small(1500);for(std::size_t i=0;i<small.size();++i)small.points.col(i)<<u(rng),u(rng),u(rng)*(i%3?0.1:1.0);
+  small.attributes["id"].resize(1,small.size());for(std::size_t i=0;i<small.size();++i)small.attributes["id"](0,i)=double(i);
+  auto ids=[](const PointCloud<double>& c){std::vector<std::size_t> v;for(std::size_t i=0;i<c.size();++i)v.push_back(std::size_t(c.attributes.at("id")(0,i)));return v;};
+  for(double r:{0.2,0.5}){for(std::size_t m:{std::size_t(0),std::size_t(3),std::size_t(10)}){
+   std::vector<std::size_t> expect;
+   for(std::size_t i=0;i<small.size();++i){std::size_t n=0;for(std::size_t j=0;j<small.size();++j)n+=j!=i&&(small.points.col(i)-small.points.col(j)).squaredNorm()<=r*r;if(n>=m)expect.push_back(i);}
+   check(ids(radius_outlier_removal(small,r,m))==expect&&ids(radius_outlier_removal(small,r,m,3))==expect);
+  }}
+  {
+   const std::size_t k=8;std::vector<double> means(small.size());
+   for(std::size_t i=0;i<small.size();++i){std::vector<double> d;for(std::size_t j=0;j<small.size();++j)if(j!=i)d.push_back((small.points.col(i)-small.points.col(j)).norm());
+    std::sort(d.begin(),d.end());double s=0;for(std::size_t t=0;t<k;++t)s+=d[t];means[i]=s/k;}
+   double mean=0;for(double d:means)mean+=d/small.size();double var=0;for(double d:means)var+=(d-mean)*(d-mean)/small.size();
+   std::vector<std::size_t> expect;for(std::size_t i=0;i<small.size();++i)if(means[i]<=mean+0.5*std::sqrt(var)+1e-12*mean)expect.push_back(i);
+   const auto got=ids(statistical_outlier_removal(small,k,0.5));
+   std::set<std::size_t> a(got.begin(),got.end()),b(expect.begin(),expect.end());std::size_t diff=0;
+   for(auto x:a)diff+=!b.count(x);for(auto x:b)diff+=!a.count(x);
+   check(diff<=2);  // only points within rounding of the threshold may differ
+  }
+  PointCloud<double> big(70000);for(std::size_t i=0;i<big.size();++i)big.points.col(i)<<u(rng)*10,u(rng)*10,u(rng);
+  const auto r1=radius_outlier_removal(big,0.4,4,1),r4=radius_outlier_removal(big,0.4,4,4),r0=radius_outlier_removal(big,0.4,4,0);
+  check(r1.points==r4.points&&r1.points==r0.points);
+  const auto s1=statistical_outlier_removal(big,12,1.0,1),s4=statistical_outlier_removal(big,12,1.0,4);
+  check(s1.points==s4.points);
+ }
  std::cout<<"filter tests passed\n";
 }

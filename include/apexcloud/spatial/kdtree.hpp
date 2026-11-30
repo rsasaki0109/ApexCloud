@@ -646,6 +646,28 @@ template <typename Scalar = float> class KDTree {
   // Radius search for an ordinary squared radius r2 (exponent 0), writing
   // {index, distance} directly. It stops and returns false at the first
   // non-ordinary distance; the caller then reruns the exact scaled search.
+  // Count-only radius traversal for lattice queries (every distance ordinary, so
+  // plain comparisons are exact); stops once `cap` points are counted.
+  void count_radius_lattice(std::ptrdiff_t id,const Eigen::Vector3d& q,double r2,std::size_t cap,std::size_t& count,double* offset) const {
+    if(count>=cap)return;
+    const auto& n=nodes_[id];
+    if(n.axis<0){
+      const double* data=points_.data();
+      if(n.axis==kCoincidentLeaf){
+        if(plain_squared_distance(data+3*n.first,q)<=r2)count+=n.last-n.first;
+        return;
+      }
+      for(auto pos=n.first;pos<n.last&&count<cap;++pos)count+=plain_squared_distance(data+3*pos,q)<=r2;
+      return;
+    }
+    const bool left_first=q[n.axis]<=n.split;
+    const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
+    count_radius_lattice(near,q,r2,cap,count,offset);
+    if(count>=cap)return;
+    const double previous=offset[n.axis];offset[n.axis]=q[n.axis]-n.split;
+    if(may_contain_plain(offset,q,n,r2))count_radius_lattice(far,q,r2,cap,count,offset);
+    offset[n.axis]=previous;
+  }
   template<bool Checked=true> bool search_radius_plain(std::ptrdiff_t id,const Eigen::Vector3d&q,const detail::ScaledSquaredDistance& r2,double limit,std::vector<Neighbor>& out,double* offset) const {
     const auto& n=nodes_[id];
     if(n.axis<0){
@@ -824,6 +846,21 @@ public:
   // Results are sorted by distance then original index. The returned reference
   // stays valid until the workspace is reused or destroyed; buffers keep their
   // capacity, so repeated queries of similar size do not allocate.
+  // Number of points within the (inclusive) radius, the size radius_into would
+  // return, capped at `cap`: the search stops once `cap` points are found.
+  template<typename Derived> std::size_t radius_count(const Eigen::MatrixBase<Derived>& q,double r,
+      std::size_t cap=std::numeric_limits<std::size_t>::max()) const {
+    const auto v=query(q);
+    if(!std::isfinite(r)||r<0) throw std::invalid_argument("radius must be finite and nonnegative");
+    if(empty()||cap==0)return 0;
+    const auto r2=detail::scaled_square(r);
+    if(r2.exponent==0&&lattice_query(v)){
+      std::size_t count=0;double offset[3];initial_offsets(v,offset);
+      count_radius_lattice(root_,v,r2.value,cap,count,offset);
+      return std::min(count,cap);
+    }
+    QueryWorkspace workspace;return std::min(radius_into(q,r,workspace).size(),cap);
+  }
   template<typename Derived> const std::vector<Neighbor>& radius_into(
       const Eigen::MatrixBase<Derived>& q,double r,QueryWorkspace& workspace) const {
     const auto v=query(q);
