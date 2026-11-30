@@ -7,6 +7,11 @@
 // are different samplings of the same surfaces with a known rigid transform;
 // each run must recover it within the stated accuracy before it is timed;
 // whether the step criterion converged is reported per row.
+// --pair TARGET SOURCE --truth "12 numbers" registers two real consecutive scans
+// (both voxel-downsampled at 0.25 m outside the timing) against the ground-truth
+// relative pose T_target_source (row-major 3x4). Scans are not motion-compensated,
+// so the limits allow for intra-scan motion; the two libraries' poses are also
+// compared with each other.
 #include <apexcloud/registration/gicp.hpp>
 #include <apexcloud/filters/filters.hpp>
 #include <apexcloud/io/io.hpp>
@@ -17,6 +22,8 @@
 #include <small_gicp/registration/reduction.hpp>
 #include <small_gicp/registration/registration.hpp>
 #include <algorithm>
+#include <map>
+#include <sstream>
 #include <chrono>
 #include <iomanip>
 #include <iostream>
@@ -32,6 +39,7 @@ volatile double sink=0;
 void require(bool yes,const std::string& reason){if(!yes)throw std::runtime_error(reason);}
 struct Outcome {Eigen::Matrix4d transform;std::size_t iterations;bool converged;};
 struct Case {std::string name;Cloud source,target;Eigen::Matrix4d truth;double max_distance,rotation_limit,translation_limit;};
+std::map<std::string,Eigen::Matrix4d> first_pose;  // per case: first library's pose, for cross-library agreement
 
 Cloud transformed(const Cloud& c,const Eigen::Matrix4d& t){
   Cloud out=c;out.points=(t.topLeftCorner<3,3>()*c.points).colwise()+t.topRightCorner<3,1>();return out;
@@ -93,18 +101,29 @@ template<class F> void measure(const Case& k,const std::string& library,std::siz
     sink=out.transform.sum();ms.push_back(std::chrono::duration<double,std::milli>(b-a).count());
   }
   std::sort(ms.begin(),ms.end());
+  auto [it,inserted]=first_pose.try_emplace(k.name,first.transform);
+  const auto [ar,at]=errors(first,it->second);
   std::cout<<k.name<<','<<k.source.size()<<','<<k.target.size()<<','<<library<<','<<threads<<','<<ms[repeats/2]<<','<<ms.front()<<','<<ms.back()
-           <<','<<first.iterations<<','<<(first.converged?"true":"false")<<','<<re<<','<<te<<",true\n";
+           <<','<<first.iterations<<','<<(first.converged?"true":"false")<<','<<re<<','<<te<<','<<ar<<','<<at<<",true\n";
 }
 } // namespace
 
 int main(int argc,char** argv){try{
-  std::string input;std::size_t repeats=7;
+  std::string input,pair_target,pair_source,truth_text,label="pair";std::size_t repeats=7;
   for(int i=1;i<argc;++i){const std::string a=argv[i];require(i+1<argc,"missing value");const std::string v=argv[++i];
-    if(a=="--input")input=v;else if(a=="--repeats")repeats=std::stoull(v);else throw std::runtime_error("unknown option "+a);}
+    if(a=="--input")input=v;else if(a=="--repeats")repeats=std::stoull(v);
+    else if(a=="--pair"){pair_target=v;require(i+1<argc,"--pair needs two files");pair_source=argv[++i];}
+    else if(a=="--truth")truth_text=v;else if(a=="--label")label=v;else throw std::runtime_error("unknown option "+a);}
   require(repeats>0,"repeats must be positive");
   const auto truth=truth_transform();
   std::vector<Case> cases;
+  if(!pair_target.empty()){
+    std::istringstream in(truth_text);Eigen::Matrix4d t=Eigen::Matrix4d::Identity();
+    for(int r=0;r<3;++r)for(int c=0;c<4;++c)require(static_cast<bool>(in>>t(r,c)),"--truth needs 12 numbers");
+    auto load=[](const std::string& f){const auto s=apexcloud::read_ply<double>(f);Cloud c(s.size());c.points=s.points;return apexcloud::voxel_downsample(c,0.25);};
+    Case k;k.name=label;k.target=load(pair_target);k.source=load(pair_source);k.truth=t;
+    k.max_distance=2.0;k.rotation_limit=1e-2;k.translation_limit=0.25;cases.push_back(std::move(k));
+  }else{
   {Case k;k.name="walls_cylinder";k.target=scene(0.0,2);k.source=transformed(scene(0.5,2),truth.inverse());
    k.truth=truth;k.max_distance=0.5;k.rotation_limit=2e-3;k.translation_limit=5e-3;cases.push_back(std::move(k));}
   if(!input.empty()){
@@ -113,8 +132,9 @@ int main(int argc,char** argv){try{
     k.source=transformed(resample(xyz,0.25,Eigen::Vector3d(0.11,0.07,0.03)),truth.inverse());
     k.truth=truth;k.max_distance=1.0;k.rotation_limit=2e-3;k.translation_limit=2e-2;cases.push_back(std::move(k));
   }
+  }
   std::cout<<std::setprecision(12)<<"# k=20; epsilon=1e-3; max_iterations=64; tolerances=1e-7; end-to-end (trees, covariances, solve); warmups=1; repeats="<<repeats<<"\n";
-  std::cout<<"case,source_points,target_points,library,threads,median_ms,min_ms,max_ms,iterations,converged,rotation_error_rad,translation_error_m,accuracy_verified\n";
+  std::cout<<"case,source_points,target_points,library,threads,median_ms,min_ms,max_ms,iterations,converged,rotation_error_rad,translation_error_m,agreement_rotation_rad,agreement_translation_m,accuracy_verified\n";
   for(const auto& k:cases){
     measure(k,"apexcloud_gicp",1,repeats,[&]{return run_apex(k,1);});
     measure(k,"small_gicp_gicp",1,repeats,[&]{return run_small(k);});

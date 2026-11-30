@@ -1,0 +1,7 @@
+boreas: validated 10000 queries, exhaustive oracle for 10000
+boreas: validated 10000 queries, exhaustive oracle for 10000
+boreas: validated 10000 queries, exhaustive oracle for 10000
+boreas: validated 10000 queries, exhaustive oracle for 10000
+boreas: validated 10000 queries, exhaustive oracle for 10000
+boreas: validated 10000 queries, exhaustive oracle for 10000
+boreas: validated 3 thread counts against single-thread results

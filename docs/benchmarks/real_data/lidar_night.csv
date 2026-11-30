@@ -1,0 +1,14 @@
+algorithm,library,dataset,input_n,work_n,threads,warmups,repeats,median_ns,min_ns,max_ns,checksum,equivalence_verified,validation
+snapshot_build_plus_probe,apexcloud,boreas_first_scan,199993,199993,1,1,7,36006962,35108793,45121136,199993.00241898789,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud,boreas_first_scan,199993,256,1,1,7,241182,228716,307343,882.25041930802331,true,all_queries_exhaustive_knn10
+knn10_queries,apexcloud_workspace,boreas_first_scan,199993,256,1,1,7,230216,214511,246451,882.25041930802331,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,small_gicp,boreas_first_scan,199993,199993,1,1,7,60191428,54750856,75318958,199993.00241898789,true,all_queries_exhaustive_knn10
+knn10_queries,small_gicp,boreas_first_scan,199993,256,1,1,7,434094,407617,672003,882.25041930802331,true,all_queries_exhaustive_knn10
+snapshot_build_plus_probe,pcl,boreas_first_scan,199993,199993,1,1,7,34353722,32794403,38912549,199993.00241898792,true,all_queries_exhaustive_knn10
+knn10_queries,pcl,boreas_first_scan,199993,256,1,1,7,351331,322190,413222,882.25042172926624,true,all_queries_exhaustive_knn10
+voxel_centroid_leaf0.5,apexcloud,boreas_first_scan,199993,199993,1,1,7,8993157,7987904,9454810,218723.27074245884,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,small_gicp,boreas_first_scan,199993,199993,1,1,7,20982721,20063311,23022406,218723.27074245524,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf0.5,pcl,boreas_first_scan,199993,199993,1,1,7,10610841,10221869,11501960,218723.27104510221,true,all_voxel_keys_and_centroids_float_tolerance
+voxel_centroid_leaf2,apexcloud,boreas_first_scan,199993,199993,1,1,7,6233611,5972460,6623563,29716.682689069494,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,small_gicp,boreas_first_scan,199993,199993,1,1,7,17506845,16780780,17932959,29716.682689069243,true,all_voxel_keys_and_centroids
+voxel_centroid_leaf2,pcl,boreas_first_scan,199993,199993,1,1,7,6429089,6192000,6758352,29716.683041909608,true,all_voxel_keys_and_centroids_float_tolerance

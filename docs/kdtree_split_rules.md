@@ -1,5 +1,9 @@
 # KD split rules and the Aeva gap
 
+> **Erratum (Aeva):** the Aeva fixture used here was decoded with the wrong record
+> layout, so its Aeva rows and Aeva-specific findings are withdrawn. See
+> [the erratum](aeva_layout_erratum.md) and the [real-data evaluation](real_data_evaluation.md).
+
 The [multi-scan evaluation](multidataset_evaluation.md) found nanoflann 1.2–1.7×
 faster than ApexCloud for kNN on the Aeva FMCW scan. This page records the
 investigation and the resulting opt-in split rule.

@@ -404,5 +404,39 @@ int main(){
    }
   }
  }
+ // Unchecked plain search on lattice coordinates (zero or magnitude in
+ // [2^-459, 2^500]): boundary magnitudes, ties and near-equal values must match
+ // the oracle; one off-lattice point or query keeps the checked path.
+ {
+  const double lo=std::ldexp(1.0,-459),hi=std::ldexp(1.0,500);
+  std::vector<double> values{0.0,lo,-lo,lo*3,std::nextafter(lo*2,1.0),hi,-hi,hi*0.75,1.0,std::nextafter(1.0,2.0),-2.5};
+  std::uniform_int_distribution<std::size_t> pick(0,values.size()-1);
+  for(int variant=0;variant<3;++variant){
+   PointCloud<double> cloud(4000);
+   for(std::size_t i=0;i<cloud.size();++i)cloud.points.col(i)=Eigen::Vector3d(values[pick(rng)],values[pick(rng)],values[pick(rng)]);
+   if(variant==1)cloud.points(0,17)=std::ldexp(1.0,-470);  // off lattice: whole tree checked
+   const KDTree tree(cloud,8,1),mid(cloud,8,1,KDTreeSplitRule::midpoint);
+   for(int trial=0;trial<40;++trial){
+    Eigen::Vector3d q(values[pick(rng)],values[pick(rng)],values[pick(rng)]);
+    if(variant==1&&trial%3==0)q=Eigen::Vector3d(std::nextafter(std::ldexp(1.0,-470),1.0),cloud.points(1,17),cloud.points(2,17));  // delta 2^-522
+    if(variant==2&&trial%2){q[1]=std::ldexp(1.0,-480);if(trial%4==1)q[1]=std::nextafter(lo,1.0)-lo;}  // off-lattice query
+    using Scaled=detail::ScaledSquaredDistance;std::vector<std::pair<Scaled,std::size_t>> oracle;
+    for(std::size_t i=0;i<cloud.size();++i)oracle.push_back({detail::wide_squared_distance(cloud.points.col(i),q),i});
+    std::sort(oracle.begin(),oracle.end(),[](const auto&a,const auto&b){return a.first<b.first||(a.first==b.first&&a.second<b.second);});
+    for(const auto* t:{&tree,&mid}){
+     const auto best=t->nearest(q);check(best->index==oracle[0].second&&best->squared_distance==double(oracle[0].first));
+     for(std::size_t k:{1,7,64,65}){
+      const auto& hits=t->knn_into(q,k,workspace);check(hits.size()==k);
+      for(std::size_t i=0;i<hits.size();++i)check(hits[i].index==oracle[i].second&&hits[i].squared_distance==double(oracle[i].first));
+     }
+     for(double r:{0.0,lo,1.0,2.0}){
+      const auto r2=detail::scaled_square(r);const auto& within=t->radius_into(q,r,workspace);std::size_t found=0;
+      for(const auto&[d2,i]:oracle)if(d2<=r2){check(found<within.size()&&within[found].index==i&&within[found].squared_distance==double(d2));++found;}
+      check(found==within.size());
+     }
+    }
+   }
+  }
+ }
  std::cout<<"spatial tests passed\n";
 }

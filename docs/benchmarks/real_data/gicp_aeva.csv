@@ -1,0 +1,5 @@
+# k=20; epsilon=1e-3; max_iterations=64; tolerances=1e-7; end-to-end (trees, covariances, solve); warmups=1; repeats=5
+case,source_points,target_points,library,threads,median_ms,min_ms,max_ms,iterations,converged,rotation_error_rad,translation_error_m,agreement_rotation_rad,agreement_translation_m,accuracy_verified
+aeva,19502,19662,apexcloud_gicp,1,171.656248,163.598782,191.882116,14,true,0.00184387872203,0.0322819686234,7.95152179235e-20,0,true
+aeva,19502,19662,small_gicp_gicp,1,160.423201,157.549563,163.183691,14,true,0.0018438787221,0.0322819686242,2.45054389908e-13,3.93405796823e-12,true
+aeva,19502,19662,apexcloud_gicp,4,63.475427,60.069685,68.750584,14,true,0.00184387872203,0.0322819686234,7.95152179235e-20,0,true
