@@ -259,3 +259,17 @@ All 12 suites pass in all seven configurations. The new radius test covers
 thousands of results, coincident points, radii 0, 2⁻⁵¹¹ and 2⁻⁵⁰⁰, and ordinary
 radii, all against the oracle. Mutations of either in-bucket sort fail it. The
 real-scan A/B runner exited 0 after nanoflann bit-identity and oracle checks.
+
+## FPFH, radius count and outlier-filter follow-up
+
+All 13 suites pass in Release, ASan/UBSan, TSan, Clang
+`-march=native -ffp-contract=fast`, GCC FMA and Eigen 5.0.0. New tests:
+- **FPFH:** analytical pair features, a planar grid, rigid-motion invariance,
+  thread equality, and invalid normals and inputs.
+- **`radius_count`:** compared with `radius_into` sizes, with caps, on lattice and
+  off-lattice clouds.
+- **Outlier filters:** checked against brute-force oracles, with identical output
+  for any thread count.
+
+The odometry and PCL feature runners exited 0 after their own checks: per-pair
+ground-truth limits, and PCL set and histogram agreement.

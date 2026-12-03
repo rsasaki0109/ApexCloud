@@ -10,6 +10,7 @@
 #include <apexcloud/geometry/geometry.hpp>
 #include <apexcloud/geometry/change_detection.hpp>
 #include <apexcloud/features/normals.hpp>
+#include <apexcloud/features/fpfh.hpp>
 #include <apexcloud/segmentation/segmentation.hpp>
 #include <apexcloud/registration/icp.hpp>
 #include <apexcloud/registration/gicp.hpp>
