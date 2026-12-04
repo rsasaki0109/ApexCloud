@@ -291,3 +291,15 @@ the consensus set.
 
 The odometry, time-origin study and global-registration runners exited 0. The
 diverging scan-start study job is recorded as its result.
+
+## Open3D, Stanford scans and registration example
+
+All 14 suites pass in all seven configurations. The new test is
+`example_registration`, a synthetic run of the full FPFH + RANSAC + GICP example.
+It uses a portable generator; 8 of 8 seeds recover the motion to within 6e-5 rad
+and 0.6 mm.
+
+The basic-operation, Stanford and global-registration runners exited 0:
+- Open3D outputs were checked against ApexCloud's.
+- Open3D threads are set with `set_max_threads`. A first global run that set only
+  `OMP_NUM_THREADS` was superseded, and its single-thread claim corrected.
