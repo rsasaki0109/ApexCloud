@@ -36,6 +36,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, required=True, help='work dir with datasets/seq and ext/small_gicp')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--only', nargs='*', help='job-name prefixes to run (default: all)')
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     work, out = args.work.resolve(), args.output.resolve()
@@ -59,6 +60,8 @@ def main():
     jobs += [(f'aeva_time_origin_{name}', 'aeva', ['--time-field', 'time_offset', '--time-scale', '1e-9', '--time-offset', off,
                                                    '--max-translation-error', '5', '--max-rotation-error', '1'])
              for name, off in (('start', '0'), ('middle', '-0.05'), ('end', '-0.1'))]
+    if args.only:
+        jobs = [j for j in jobs if any(j[0].startswith(p) for p in args.only)]
     for name, label, extra in jobs:
         seq = work / 'datasets/seq' / label
         trajectory = json.loads((seq / 'trajectory.json').read_text())
@@ -73,7 +76,8 @@ def main():
         environment['runs'][name] = {'arguments': extra,'sequence': trajectory['sequence'], 'frames': len(trajectory['frames']),
                                       'trajectory_sha256': sha256(seq / 'trajectory.json'),
                                       'ply_sha256': {f['ply']: f['ply_sha256'] for f in trajectory['frames']}}
-        if result.returncode:
+        # A study job that diverges is a result (the origin is inconsistent), not a failure.
+        if result.returncode and not name.startswith('aeva_time_origin_'):
             raise RuntimeError(f'{name} failed: {result.stderr}')
     environment['finished_utc'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
     environment['status'] = 'complete'
