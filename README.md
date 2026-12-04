@@ -36,7 +36,7 @@ See [research](docs/research.md), [architecture](docs/architecture.md) and
 | Spatial | Exact KD-tree and real octree nearest/kNN/radius, capped radius count, KD batch queries and reusable kNN workspace, incremental spatial hash grid with stable IDs, voxel hash map, two-level sparse 8³-block voxel grid | Incremental KD/octree mutation, lock-free concurrent updates |
 | Geometry/features | PCA, neighborhood normal/covariance-based curvature, FPFH (33-bin, threaded, deterministic), point-to-line/plane distances, voxel occupancy change detection | PFH, SHOT, ISS, convex hull |
 | Segmentation | Seeded plane RANSAC with TLS refinement, Euclidean clustering, DBSCAN | Generic model RANSAC, line/sphere/cylinder models, region growing, ground extraction |
-| Registration | Rigid point-to-point ICP, plane-to-plane GICP (threaded, deterministic), distance correspondence rejection, final RMSE/fitness | Point-to-plane ICP, VGICP, NDT, robust kernels, global registration |
+| Registration | Rigid point-to-point ICP, plane-to-plane GICP (threaded, deterministic), feature RANSAC global registration (deterministic), constant-velocity deskew with SE(3) exp/log, distance correspondence rejection, final RMSE/fitness | Point-to-plane ICP, VGICP, NDT, robust kernels, TEASER-style certifiable registration |
 | Advanced | Lossless XOR/varint compression with CRC32, incremental point/hash updates, voxel change detection | Probabilistic occupancy mapping, ray casting, surface reconstruction |
 | Parallel | Explicit std::jthread static chunks; parallel normal estimation and query benchmark | Persistent pool, runtime SIMD dispatch, OpenMP backend |
 | Ecosystem | Installable CMake package, standalone examples, CI workflows, benchmark/report tools | Python/NumPy bindings, ROS2 adapters, CUDA backend, PCL conversion utilities |
@@ -162,6 +162,7 @@ Published local data, environment and limitations:
 - [Real-data evaluation (six Boreas sequences, real GICP pairs)](docs/real_data_evaluation.md)
 - [Erratum: Aeva fixture record layout](docs/aeva_layout_erratum.md)
 - [Real-sequence odometry and point features vs PCL](docs/odometry_and_features.md)
+- [Deskew and global registration (vs Open3D)](docs/deskew_and_global_registration.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)
