@@ -15,4 +15,5 @@
 #include <apexcloud/registration/icp.hpp>
 #include <apexcloud/registration/gicp.hpp>
 #include <apexcloud/registration/deskew.hpp>
+#include <apexcloud/registration/global.hpp>
 #include <apexcloud/parallel/parallel.hpp>
