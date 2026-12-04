@@ -113,33 +113,46 @@ There are 27 pairs per sequence. Both libraries get the same clouds and settings
 | RANSAC | mutual matches, 3-point samples, edge-length check 0.9, inlier distance 1.5 m, at most 100,000 iterations, confidence 0.999 |
 | Refinement | GICP with 20-neighbour covariances, correspondences within 1 m |
 
-Success means the refined pose is within 2° and 0.3 m of ground truth. Recorded
-with `python3 benchmarks/run_global_registration.py --work work --output
-results-global --python <python with open3d>` at `1c1030f`.
+Success means the refined pose is within 2° and 0.3 m of ground truth.
 
-| Sequence | Library | Threads | Successes | Global stage median ms | Refined error (median, successes) |
+The same runner also registers Stanford bunny range scans (object scale, see the
+[broad evaluation](broad_evaluation.md)). It uses 11 pairs of views, `bun.conf`
+poses, a 5 mm / 1 mm voxel, FPFH radius 25 mm, RANSAC inlier distance 7.5 mm,
+GICP distance 5 mm, and success within 2° and 5 mm.
+
+Recorded with `python3 benchmarks/run_global_registration.py --work work --output
+results-global --python <python with open3d>` at `e3fda1c`. Open3D's thread count
+is set with `o3d.utility.set_max_threads`; its TBB-parallel parts ignore
+`OMP_NUM_THREADS`.
+
+> **Correction.** An earlier version of this table came from a run that set only
+> `OMP_NUM_THREADS`. Open3D's "1-thread" timings then used about 3.5 cores, and
+> the page wrongly concluded that ApexCloud was 1.8–2.3× slower single-threaded.
+
+| Data | Library | Threads | Successes | Global stage median ms | Refined error (median, successes) |
 |---|---|---:|---:|---:|---|
-| summer | ApexCloud | 1 | 27/27 | 2114 | 0.036°, 8.4 cm |
-| | ApexCloud | 4 | 27/27 | 744 | same |
-| | Open3D | 1 | 27/27 | 913 | 0.035°, 6.7 cm |
-| | Open3D | 4 | 27/27 | 914 | same |
-| aeva | ApexCloud | 1 | 27/27 | 316 | 0.302°, 9.5 cm |
-| | ApexCloud | 4 | 27/27 | 124 | same |
-| | Open3D | 1 | 24/27 | 178 | 0.282°, 11.3 cm |
-| | Open3D | 4 | 24/27 | 194 | same |
+| summer (Boreas) | ApexCloud | 1 | 27/27 | 2203 | 0.036°, 8.4 cm |
+| | ApexCloud | 4 | 27/27 | 729 | same |
+| | Open3D | 1 | 27/27 | 3456 | 0.035°, 6.7 cm |
+| | Open3D | 4 | 27/27 | 887 | same |
+| aeva (Boreas) | ApexCloud | 1 | 27/27 | 310 | 0.302°, 9.6 cm |
+| | ApexCloud | 4 | 27/27 | 134 | same |
+| | Open3D | 1 | 24/27 | 614 | 0.282°, 11.3 cm |
+| | Open3D | 4 | 24/27 | 219 | same |
+| bunny (Stanford) | ApexCloud | 1 | 8/11 | 61.0 | 0.086°, 0.2 mm |
+| | ApexCloud | 4 | 8/11 | 26.5 | same |
+| | Open3D | 1 | 8/11 | 91.3 | 0.083°, 0.2 mm |
+| | Open3D | 4 | 8/11 | 38.7 | same |
 
-- **Success:** ApexCloud registers all 54 pairs. Open3D misses three Aeva pairs,
-  which it refines to 0.35–0.6 m.
-- **Global stage, four threads:** ApexCloud takes 0.81× (summer) and 0.64× (Aeva)
-  of Open3D's time.
-- **Global stage, one thread:** ApexCloud is 2.3× and 1.8× slower. Exact 33-D
-  feature matching dominates. The principal-axis tree made it 1.4× faster, but
-  Open3D's single-thread matching is still faster.
-- **Open3D threads:** its timings did not change with `OMP_NUM_THREADS` in this
-  build.
-- **Refinement times** are not like-for-like. The libraries' convergence criteria
-  differ: ApexCloud stops on a 1e-7 step, Open3D on relative fitness and RMSE
-  change.
+- **Success:** ApexCloud registers 62 of 65 pairs, Open3D 59 of 65.
+  - Open3D misses three Aeva pairs, refined to 0.35–0.6 m.
+  - Both miss the same three bunny pairs: a 90° pair, refined to 2.3° (ApexCloud)
+    and 2.9° (Open3D), and two pairs between the top views and a side view.
+- **Global stage:** ApexCloud takes 0.50–0.67× of Open3D's time single-threaded
+  and 0.61–0.82× with four threads.
+- **Refined accuracy:** equal at the median.
+- **Refinement times** are not like-for-like. The convergence criteria differ:
+  ApexCloud stops on a 1e-7 step, Open3D on relative fitness and RMSE change.
 
 Evidence:
 - [deskew/odometry CSVs, manifests and environment](benchmarks/deskew/);

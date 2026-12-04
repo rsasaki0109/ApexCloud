@@ -1,16 +1,17 @@
 {
-  "commit": "1c1030f3e0e8b4b9619dafaa066cb4012e799203",
+  "commit": "e3fda1ce258afde5d27d41185c3737e485c8a80a",
   "worktree_dirty": false,
   "open3d": "0.20.0",
   "python": "Python 3.13.18",
-  "started_utc": "2026-12-04T06:57:30+00:00",
+  "started_utc": "2026-12-04T07:10:01+00:00",
   "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
   "flags": "-O3 -DNDEBUG -std=c++20 -pthread",
   "os": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
   "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Processor @ 2.10GHz\nCPU family:                              6\nModel:                                   207\nThread(s) per core:                      1\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                2\nBogoMIPS:                                4200.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               128 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                260 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
-  "host": "shared cloud VM (4 vCPUs); libraries run sequentially; no warmup pair (first pair includes cold caches for both)",
-  "binary_sha256": "61f01747d70d9cbcfee9b77ffcd1917cdf4b80665ac9114889d18d2585294610",
-  "script_sha256": "af324a6cfc17e84a6f5c266f710fc95bf5ace104c631702a81fc4f01887ec702",
+  "host": "shared cloud VM (4 vCPUs); libraries run sequentially; no warmup pair (first pair includes cold caches for both); Open3D threads via o3d.utility.set_max_threads and OMP_NUM_THREADS",
+  "stanford_json_sha256": "582e807c31ec663a02096c6dd4d9f5923dff0920c43cd946799271c4fb3848a2",
+  "binary_sha256": "c79fb458547b05df5d2c7389a9e359b5b303c945c43fda521531486dd13ba254",
+  "script_sha256": "47bee9061af17c3bb87f94db4b1261617227c90e6bc7e81cdc962bd9fa5b7099",
   "runs": [
     "global_summer_apexcloud_1t",
     "global_summer_open3d_1t",
@@ -19,7 +20,11 @@
     "global_aeva_apexcloud_1t",
     "global_aeva_open3d_1t",
     "global_aeva_apexcloud_4t",
-    "global_aeva_open3d_4t"
+    "global_aeva_open3d_4t",
+    "global_bunny_apexcloud_1t",
+    "global_bunny_open3d_1t",
+    "global_bunny_apexcloud_4t",
+    "global_bunny_open3d_4t"
   ],
   "exit_codes": {
     "global_summer_apexcloud_1t": 0,
@@ -29,7 +34,11 @@
     "global_aeva_apexcloud_1t": 0,
     "global_aeva_open3d_1t": 0,
     "global_aeva_apexcloud_4t": 0,
-    "global_aeva_open3d_4t": 0
+    "global_aeva_open3d_4t": 0,
+    "global_bunny_apexcloud_1t": 0,
+    "global_bunny_open3d_1t": 0,
+    "global_bunny_apexcloud_4t": 0,
+    "global_bunny_open3d_4t": 0
   },
   "cloud_sha256": {
     "aeva_000_coarse.ply": "4dd2b5a0bf28f1e7200393a5dbcd58f83a22f8e288ac49d0c75f10de967ae56e",
@@ -72,6 +81,26 @@
     "aeva_090_fine.ply": "8dbe5b5b4ba64970eceb47f44115db8556d8f7ecda1b3329d70c3a8c160fff47",
     "aeva_095_coarse.ply": "b55aeab2117a500092a35e4692587b83ce2206435c6a3f0ff518268dc522cde6",
     "aeva_095_fine.ply": "3517c5ba8a6fc2e49b567086de24d6280e5827fa3e673acaa09d3a9f3522f6ba",
+    "bunny_000_coarse.ply": "fe719f0d3a750f37f83f719586d44cfbf51b38fba81705b0827682a3630a875d",
+    "bunny_000_fine.ply": "f53eadbc97c15a7bcd86aa4ab7ba45bdef9e600356abda96cc57a0f7adf82bbd",
+    "bunny_001_coarse.ply": "efb46d54d347c30b5b79cdf57916e31baa1b4c5a582444af62ab6d60c2bc1649",
+    "bunny_001_fine.ply": "da2359f990ee5b681aa4c5f9b0c4b96a930e08037d4d913f380ec0c5f7d92c76",
+    "bunny_002_coarse.ply": "609c47dc7d97217e811bb994587c4b09e8317a263908e05dc54cf92fb0424049",
+    "bunny_002_fine.ply": "3e0ea99bd739448094adcf0cf3ff1dc294cc1eb0338ca971c3500b4fcb035629",
+    "bunny_003_coarse.ply": "79a4219155e2bb3a30ada9e2d0f4ba25dee5fab97402a63d31c153c7f51c9d80",
+    "bunny_003_fine.ply": "02dce50fb529585d65bbd3f2b6f6715acb419323d0ed3ea79f3b3832f7e100e0",
+    "bunny_004_coarse.ply": "6abb3d3dfb43818c455695b6ecfa05589f9a5c9a21f978ffd16b859c5229cad9",
+    "bunny_004_fine.ply": "8e5ee17477e897cf75c942fd43d52e60d37abcf02a1d38a96b30991f7a143fe1",
+    "bunny_005_coarse.ply": "f54d8f431c73dd95f45b9814f7cff638dab229cf37226360ba5ea6241903dca6",
+    "bunny_005_fine.ply": "14756212065ce7685a08af346c054d288ae2ae05f1f69d864ffb93efee122466",
+    "bunny_006_coarse.ply": "066d8a92f66fd125dee1bb7011ecfdd5b7e23db92be53e6b69d87714d6f43b8d",
+    "bunny_006_fine.ply": "7682df68539118644fb5d7fea863a866f2e304ddcc9f0a0368c6ff72c7a5ce36",
+    "bunny_007_coarse.ply": "9ef25b51c5151dd34fdeb37036144892618d9c4c02671fd6d1012eaff0641173",
+    "bunny_007_fine.ply": "4992dd8338ce90d095fd4f47aced52befca2ebe059841e1983b17477402709ad",
+    "bunny_008_coarse.ply": "56e9fa59cc3944890fe6dce8222ab8b30fa6a5b9ea9ab3491b545fa96c82f84d",
+    "bunny_008_fine.ply": "19194e275321527522464db03d8bf372af31527f0e5eb986a5c26fc5c4f58ce7",
+    "bunny_009_coarse.ply": "b95f38a7aeeea933787364fc89e490bb42590f8a0209048b50f7cd7fed8286f6",
+    "bunny_009_fine.ply": "5ee6c483fe0ed07abe02c66d49712a4138a282607ccb56ee3369af33a2aacd8c",
     "summer_000_coarse.ply": "b6c32531970d8fa4ec00eddb4b14b23498c8e91732e89e5527d886306fd456be",
     "summer_000_fine.ply": "572d6857588633974534e6f5bb93b6df6ed8f2577e6f3469db740b2b444deb24",
     "summer_005_coarse.ply": "ac7513b6dbe4ba6bdadb1480c48d36928ae58036026fee69dcfcb3c91bce3be7",
@@ -113,6 +142,6 @@
     "summer_095_coarse.ply": "e958346d1e14541423929b86f3dba0cc8eec7969c683e97848c5e404647846f1",
     "summer_095_fine.ply": "b867e00762995d977473635b305da32c941055aba2d789c5b47d39117486e222"
   },
-  "finished_utc": "2026-12-04T07:01:28+00:00",
+  "finished_utc": "2026-12-04T07:16:22+00:00",
   "status": "complete"
 }

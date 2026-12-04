@@ -1,0 +1,11 @@
+# open3d=0.20.0; points=199993; queries=10000; radius=0.5; voxel=0.5; threads=4; warmups=1; repeats=5
+library,dataset,operation,threads,median_ms,min_ms,max_ms
+open3d,night,build,4,92.652169,84.474553,105.552954
+open3d,night,knn10,4,9.302377,8.661022,10.179518
+open3d,night,radius,4,17.962219,16.618092,19.104276
+open3d,night,voxel,4,30.291194,29.671175,30.903067
+open3d,night,normals_k20,4,223.203565,205.743228,228.128818
+# check knn10_squared_distances_match=True max_relative_difference=0.000e+00
+# check radius_count_mismatches=0 of 10000 (open3d total 387349, apexcloud total 387349)
+# check voxel_count open3d=55006 apexcloud=55087 (different grid anchors)
+# check normal_angle_rad median=0.000e+00 p99=3.332e-08 compared=199993
