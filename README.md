@@ -137,6 +137,30 @@ not proof of a correct alignment. `rmse` and `fitness` describe the final transf
 
 Run `build/apexcloud_pipeline [input.pcd] [output.ply]` for a complete example.
 
+### Registration without an initial guess
+
+```cpp
+// Coarse clouds for the global stage (voxel v), finer ones for refinement.
+auto src = apexcloud::voxel_downsample(source, v), tgt = apexcloud::voxel_downsample(target, v);
+auto sn = apexcloud::estimate_normals(src, 20), tn = apexcloud::estimate_normals(tgt, 20);
+auto sf = apexcloud::compute_fpfh(src, sn.normals, 5 * v), tf = apexcloud::compute_fpfh(tgt, tn.normals, 5 * v);
+apexcloud::FeatureRANSACOptions ransac;
+ransac.max_correspondence_distance = 1.5 * v;
+auto coarse = apexcloud::feature_ransac(src, sf.histograms, tgt, tf.histograms, ransac);
+apexcloud::GICPOptions options;
+options.max_correspondence_distance = 2 * v;
+auto fine = apexcloud::gicp(fine_source, fine_target, options, coarse.transformation);
+```
+
+`compute_fpfh`, `feature_ransac` and `gicp` give identical results for any
+`threads` value. `feature_ransac` is seeded (`options.seed`) and reports
+`converged = false` when no consensus is found. For moving LiDAR, `deskew(cloud,
+times, motion, duration)` removes intra-scan motion under constant velocity, for
+example with the previous frame-to-frame estimate. `KDTree::radius_count(q, r,
+cap)` counts neighbours and stops at `cap`. `build/apexcloud_registration
+[source.ply target.ply [voxel]]` runs the whole pipeline; without arguments it
+registers a synthetic scene under a known motion.
+
 ## Benchmark results
 
 Published local data, environment and limitations:
