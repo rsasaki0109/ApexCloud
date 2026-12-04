@@ -4,7 +4,10 @@ pairs 5-20 frames apart: ApexCloud (global_registration_compare.cpp) and Open3D
 (global_registration_open3d.py, benchmark-only) on the same voxel clouds and
 pairs, with 1 and 4 threads (Open3D via OMP_NUM_THREADS).
 
-Needs frames from fetch_boreas_sequence.py and a Python with open3d (--python).
+Also registers Stanford bunny range-scan pairs (fetch_stanford.py; poses from
+bun.conf) at object scale. Needs frames from fetch_boreas_sequence.py, the
+Stanford data and a Python with open3d (--python). Open3D's thread count is set
+with o3d.utility.set_max_threads (OMP_NUM_THREADS alone does not limit it).
 """
 import argparse
 import datetime
@@ -47,21 +50,38 @@ def main():
         'started_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'compiler': text(['c++', '--version']).splitlines()[0], 'flags': ' '.join(FLAGS),
         'os': platform.platform(), 'cpu': text(['lscpu']),
-        'host': 'shared cloud VM (4 vCPUs); libraries run sequentially; no warmup pair (first pair includes cold caches for both)',
+        'host': 'shared cloud VM (4 vCPUs); libraries run sequentially; no warmup pair (first pair includes cold caches for both); '
+                'Open3D threads via o3d.utility.set_max_threads and OMP_NUM_THREADS',
+        'stanford_json_sha256': sha256(work / 'datasets/stanford/out/stanford.json'),
         'binary_sha256': sha256(binary), 'script_sha256': sha256(script), 'runs': [], 'exit_codes': {},
     }
-    for label in ('summer', 'aeva'):
-        seq = work / 'datasets/seq' / label
-        trajectory = json.loads((seq / 'trajectory.json').read_text())
-        manifest = out / f'{label}_manifest.txt'
-        manifest.write_text(''.join(f"{seq / f['ply']} " + ' '.join(repr(x) for row in f['T_enu_sensor'][:3] for x in row) + '\n'
-                                    for f in trajectory['frames']))
+    stanford = work / 'datasets/stanford/out'
+    poses = json.loads((stanford / 'stanford.json').read_text())['bunny_poses']
+    scans = ['bun000', 'bun045', 'bun090', 'bun180', 'bun270', 'bun315', 'chin', 'ear_back', 'top2', 'top3']
+    (out / 'bunny_manifest.txt').write_text(''.join(f"{stanford / f'bunny_{s}.ply'} " + ' '.join(repr(x) for row in poses[s]['scan_to_common'][:3] for x in row)
+                                                    + '\n' for s in scans))
+    # Neighbouring views around the turntable, one 90-degree pair, and the extra
+    # views (chin, ear_back, top2, top3) against an overlapping side view.
+    bunny = ['--pairs', '0-1,1-2,2-3,3-4,4-5,5-0,0-2,6-0,7-3,8-0,9-3', '--voxel', '0.005', '--fine-voxel', '0.001',
+             '--fpfh-radius', '0.025', '--ransac-distance', '0.0075', '--gicp-distance', '0.005', '--success-translation', '0.005']
+    open3d_bunny = ['--pairs', bunny[1], '--fpfh-radius', '0.025', '--ransac-distance', '0.0075', '--gicp-distance', '0.005',
+                    '--success-translation', '0.005']
+    for label in ('summer', 'aeva', 'bunny'):
+        if label == 'bunny':
+            manifest, extra, open3d_extra = out / 'bunny_manifest.txt', bunny, open3d_bunny
+        else:
+            seq = work / 'datasets/seq' / label
+            trajectory = json.loads((seq / 'trajectory.json').read_text())
+            manifest = out / f'{label}_manifest.txt'
+            manifest.write_text(''.join(f"{seq / f['ply']} " + ' '.join(repr(x) for row in f['T_enu_sensor'][:3] for x in row) + '\n'
+                                        for f in trajectory['frames']))
+            extra, open3d_extra = [], []
         clouds = out / 'clouds'
         for threads in (1, 4):
             for library, command, env in (
-                ('apexcloud', [str(binary), '--manifest', str(manifest), '--label', label, '--cloud-dir', str(clouds), '--threads', str(threads)], None),
+                ('apexcloud', [str(binary), '--manifest', str(manifest), '--label', label, '--cloud-dir', str(clouds), '--threads', str(threads), *extra], None),
                 ('open3d', [str(args.python), '-I', str(script), '--manifest', str(manifest), '--label', label, '--cloud-dir', str(clouds),
-                            '--threads', str(threads)], {**os.environ, 'OMP_NUM_THREADS': str(threads)})):
+                            '--threads', str(threads), *open3d_extra], {**os.environ, 'OMP_NUM_THREADS': str(threads)})):
                 name = f'global_{label}_{library}_{threads}t'
                 result = subprocess.run(command, capture_output=True, text=True, env=env)
                 (out / f'{name}.csv').write_text(result.stdout)
