@@ -4,8 +4,14 @@
 Uses frames from fetch_boreas_sequence.py. Builds odometry_compare.cpp against
 the working tree and the small_gicp checkout, writes a manifest per sequence from
 its trajectory.json, runs ApexCloud GICP (1 and 4 threads) and small_gicp GICP
-(1 thread) over every consecutive pair, and records CSVs, stderr, exit codes,
-environment and hashes.
+(1 thread) over every consecutive pair, plus an ApexCloud run that deskews each
+frame first, and records CSVs, stderr, exit codes, environment and hashes.
+
+Point times: Velodyne `relative_time` is in seconds from the scan middle (the
+pose timestamp). Aeva `time_offset` is in nanoseconds from the scan start; the
+documentation says Aeva poses are stamped at the scan start, but only the
+scan-middle origin (offset -0.05 s) is consistent with the poses, so the Aeva
+run uses it and a study job records all three origins (start, middle, end).
 """
 import argparse
 import datetime
@@ -47,22 +53,28 @@ def main():
         'host': 'shared cloud VM (4 vCPUs); no affinity; libraries run sequentially in one process after one warmup pair',
         'binary_sha256': sha256(binary), 'runs': {}, 'exit_codes': {},
     }
-    for label in ('summer', 'aeva'):
+    time_args = {'summer': ['--time-field', 'relative_time'],
+                 'aeva': ['--time-field', 'time_offset', '--time-scale', '1e-9', '--time-offset', '-0.05']}
+    jobs = [(label, label, time_args[label]) for label in ('summer', 'aeva')]
+    jobs += [(f'aeva_time_origin_{name}', 'aeva', ['--time-field', 'time_offset', '--time-scale', '1e-9', '--time-offset', off,
+                                                   '--max-translation-error', '5', '--max-rotation-error', '1'])
+             for name, off in (('start', '0'), ('middle', '-0.05'), ('end', '-0.1'))]
+    for name, label, extra in jobs:
         seq = work / 'datasets/seq' / label
         trajectory = json.loads((seq / 'trajectory.json').read_text())
         manifest = out / f'{label}_manifest.txt'
-        manifest.write_text(''.join(f"{seq / f['ply']} " + ' '.join(repr(x) for row in f['T_enu_sensor'][:3] for x in row) + '\n'
-                                    for f in trajectory['frames']))
-        command = [str(binary), '--manifest', str(manifest)]
+        manifest.write_text(''.join(f"{seq / f['ply']} " + ' '.join(repr(x) for row in f['T_enu_sensor'][:3] for x in row)
+                                    + f" {f['timestamp_us']}\n" for f in trajectory['frames']))
+        command = [str(binary), '--manifest', str(manifest), *extra]
         result = subprocess.run(command, capture_output=True, text=True)
-        (out / f'odometry_{label}.csv').write_text(result.stdout)
-        (out / f'odometry_{label}.csv.stderr').write_text(result.stderr)
-        environment['exit_codes'][label] = result.returncode
-        environment['runs'][label] = {'sequence': trajectory['sequence'], 'frames': len(trajectory['frames']),
+        (out / f'odometry_{name}.csv').write_text(result.stdout)
+        (out / f'odometry_{name}.csv.stderr').write_text(result.stderr)
+        environment['exit_codes'][name] = result.returncode
+        environment['runs'][name] = {'arguments': extra,'sequence': trajectory['sequence'], 'frames': len(trajectory['frames']),
                                       'trajectory_sha256': sha256(seq / 'trajectory.json'),
                                       'ply_sha256': {f['ply']: f['ply_sha256'] for f in trajectory['frames']}}
         if result.returncode:
-            raise RuntimeError(f'{label} failed: {result.stderr}')
+            raise RuntimeError(f'{name} failed: {result.stderr}')
     environment['finished_utc'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
     environment['status'] = 'complete'
     (out / 'odometry_environment.json').write_text(json.dumps(environment, indent=2) + '\n')

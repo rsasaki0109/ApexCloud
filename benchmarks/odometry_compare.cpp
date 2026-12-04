@@ -17,7 +17,16 @@
 // reports the final drift. A run fails if any pair's relative-pose error exceeds
 // --max-translation-error / --max-rotation-error (scans are not motion
 // compensated, so these limits include intra-scan motion).
+//
+// With --time-field NAME [--time-scale S], an extra ApexCloud run deskews every
+// frame before registration: the PLY property NAME times S gives each point's time
+// in seconds relative to the frame's pose timestamp (the optional 14th manifest
+// field, in microseconds), and the motion over the frame interval is the
+// previous pair's estimate (constant velocity; identity for the first frame).
+// --time-offset T (seconds) is added after scaling, for fields with another origin.
+// The deskew run's time per pair includes deskewing and voxelizing the source.
 #include <apexcloud/registration/gicp.hpp>
+#include <apexcloud/registration/deskew.hpp>
 #include <apexcloud/filters/filters.hpp>
 #include <apexcloud/io/io.hpp>
 #include <small_gicp/points/point_cloud.hpp>
@@ -40,8 +49,8 @@ namespace {
 using Cloud=apexcloud::PointCloud<double>;
 using Clock=std::chrono::steady_clock;
 void require(bool yes,const std::string& reason){if(!yes)throw std::runtime_error(reason);}
-struct Frame {std::string path;Eigen::Matrix4d truth;Cloud cloud;std::shared_ptr<small_gicp::PointCloud> small;};
-struct Options {double voxel=0.25,max_distance=1.0,max_translation_error=0.5,max_rotation_error=0.05;std::size_t frames=0;};
+struct Frame {std::string path;Eigen::Matrix4d truth;Cloud cloud;std::shared_ptr<small_gicp::PointCloud> small;Cloud raw;Eigen::VectorXd times;double stamp=0;};
+struct Options {double voxel=0.25,max_distance=1.0,max_translation_error=0.5,max_rotation_error=0.05,time_scale=1.0,time_offset=0.0;std::size_t frames=0;std::string time_field;};
 
 std::pair<double,double> difference(const Eigen::Matrix4d& a,const Eigen::Matrix4d& b){
   const Eigen::Matrix4d d=a.inverse()*b;
@@ -70,17 +79,22 @@ int main(int argc,char** argv){try{
   for(int i=1;i<argc;++i){const std::string a=argv[i];require(i+1<argc,"missing value");const std::string v=argv[++i];
     if(a=="--manifest")manifest=v;else if(a=="--voxel")o.voxel=std::stod(v);else if(a=="--max-distance")o.max_distance=std::stod(v);
     else if(a=="--max-translation-error")o.max_translation_error=std::stod(v);else if(a=="--max-rotation-error")o.max_rotation_error=std::stod(v);
-    else if(a=="--frames")o.frames=std::stoull(v);else throw std::runtime_error("unknown option "+a);}
+    else if(a=="--frames")o.frames=std::stoull(v);else if(a=="--time-field")o.time_field=v;else if(a=="--time-scale")o.time_scale=std::stod(v);else if(a=="--time-offset")o.time_offset=std::stod(v);else throw std::runtime_error("unknown option "+a);}
   require(!manifest.empty(),"--manifest is required");
   std::vector<Frame> frames;
   {std::ifstream in(manifest);require(static_cast<bool>(in),"cannot open manifest");std::string line;
    while(std::getline(in,line)){if(line.empty())continue;std::istringstream s(line);Frame f;s>>f.path;f.truth.setIdentity();
      for(int r=0;r<3;++r)for(int c=0;c<4;++c)require(static_cast<bool>(s>>f.truth(r,c)),"manifest line needs a path and 12 numbers");
+     double us=0;if(s>>us)f.stamp=us*1e-6;
      frames.push_back(std::move(f));if(o.frames&&frames.size()==o.frames)break;}}
   require(frames.size()>=3,"need at least three frames");
   for(auto& f:frames){
     const auto scan=apexcloud::read_ply<double>(f.path);Cloud xyz(scan.size());xyz.points=scan.points;
     f.cloud=apexcloud::voxel_downsample(xyz,o.voxel);
+    if(!o.time_field.empty()){
+      const auto found=scan.attributes.find(o.time_field);require(found!=scan.attributes.end(),"missing time field "+o.time_field);
+      f.raw=xyz;f.times=(found->second.row(0).transpose()*o.time_scale).array()+o.time_offset;
+    }
     std::vector<Eigen::Vector4d> p(f.cloud.size());
     for(std::size_t i=0;i<f.cloud.size();++i)p[i]<<f.cloud.points.col(static_cast<Eigen::Index>(i)),1.0;
     f.small=std::make_shared<small_gicp::PointCloud>(p);
@@ -92,13 +106,25 @@ int main(int argc,char** argv){try{
   std::cout<<"library,threads,pair,source_points,target_points,milliseconds,iterations,rotation_error_rad,translation_error_m\n";
   struct Run {std::string name;std::size_t threads;std::vector<Eigen::Matrix4d> rel;std::vector<double> ms;};
   std::vector<Run> runs{{"apexcloud_gicp",1,{},{}},{"small_gicp_gicp",1,{},{}},{"apexcloud_gicp",4,{},{}}};
+  if(!o.time_field.empty()){
+    for(std::size_t i=1;i<frames.size();++i)require(frames[i].stamp>frames[i-1].stamp,"deskew needs increasing manifest timestamps");
+    runs.push_back({"apexcloud_gicp_deskew",1,{},{}});
+  }
   {std::size_t it=0;apex_pair(frames[0],frames[1],o,Eigen::Matrix4d::Identity(),1,it);small_pair(frames[0],frames[1],o,Eigen::Matrix4d::Identity(),it);}  // warmup
   for(auto& run:runs){
-    Eigen::Matrix4d velocity=Eigen::Matrix4d::Identity();
+    Eigen::Matrix4d velocity=Eigen::Matrix4d::Identity();Frame deskewed_target;
     for(std::size_t i=1;i<frames.size();++i){
       std::size_t iterations=0;const auto a=Clock::now();
-      const Eigen::Matrix4d rel=run.name=="small_gicp_gicp"?small_pair(frames[i-1],frames[i],o,velocity,iterations)
-                                                           :apex_pair(frames[i-1],frames[i],o,velocity,run.threads,iterations);
+      Eigen::Matrix4d rel;
+      if(run.name=="apexcloud_gicp_deskew"){
+        // Target: frame i-1 as deskewed in the previous step (frame 0 is used as is).
+        if(i==1)deskewed_target=frames[0];
+        Frame source=frames[i];
+        source.cloud=apexcloud::voxel_downsample(apexcloud::deskew(frames[i].raw,frames[i].times,velocity,frames[i].stamp-frames[i-1].stamp),o.voxel);
+        rel=apex_pair(deskewed_target,source,o,velocity,1,iterations);
+        deskewed_target=std::move(source);
+      }else rel=run.name=="small_gicp_gicp"?small_pair(frames[i-1],frames[i],o,velocity,iterations)
+                                            :apex_pair(frames[i-1],frames[i],o,velocity,run.threads,iterations);
       const double ms=std::chrono::duration<double,std::milli>(Clock::now()-a).count();
       require(rel.allFinite(),run.name+" returned a nonfinite pose");
       const Eigen::Matrix4d truth=frames[i-1].truth.inverse()*frames[i].truth;
