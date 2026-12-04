@@ -273,3 +273,21 @@ All 13 suites pass in Release, ASan/UBSan, TSan, Clang
 
 The odometry and PCL feature runners exited 0 after their own checks: per-pair
 ground-truth limits, and PCL set and histogram agreement.
+
+## Deskew and global-registration follow-up
+
+All 13 suites pass in Release, ASan/UBSan, TSan, Clang
+`-march=native -ffp-contract=fast`, GCC FMA and Eigen 5.0.0. New tests cover:
+- SE(3) exp/log;
+- exact deskew of a scene seen under constant velocity, with a negative control;
+- the feature tree against brute force, including ties and duplicates;
+- RANSAC recovery of a large motion followed by GICP precision, for two seeds;
+- thread equality and invalid inputs.
+
+The RANSAC test checks a coarse basin before the precise refined check. It was
+first written with tighter RANSAC-only tolerances, which failed under FMA and
+`-ffp-contract=fast`: tiny feature changes alter which near-threshold matches join
+the consensus set.
+
+The odometry, time-origin study and global-registration runners exited 0. The
+diverging scan-start study job is recorded as its result.

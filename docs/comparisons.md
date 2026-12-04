@@ -2,7 +2,20 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: real-sequence odometry and point features
+## Current: deskew and global registration
+
+On the 100-frame real Boreas sequences:
+- **Deskew:** constant-velocity deskew cuts odometry drift from 3.87% to 1.30%
+  (summer) and from 1.97% to 1.26% (Aeva), at no measurable cost per pair.
+- **Global registration against Open3D 0.20:** FPFH + RANSAC + GICP, with no
+  initial guess, on pairs 2.5–11 m apart.
+  - ApexCloud registers 54 of 54 pairs, Open3D 51 of 54.
+  - With four threads, the ApexCloud global stage takes 0.64–0.81× of Open3D's
+    time; single-threaded it is 1.8–2.3× slower.
+
+[Report](deskew_and_global_registration.md).
+
+## Earlier: real-sequence odometry and point features
 
 On real Boreas data, ratios to the competitor measured in the same process:
 - **Odometry (100 consecutive frames, scan to scan):** ApexCloud and small_gicp
