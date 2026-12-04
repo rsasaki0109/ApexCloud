@@ -14,4 +14,5 @@
 #include <apexcloud/segmentation/segmentation.hpp>
 #include <apexcloud/registration/icp.hpp>
 #include <apexcloud/registration/gicp.hpp>
+#include <apexcloud/registration/deskew.hpp>
 #include <apexcloud/parallel/parallel.hpp>

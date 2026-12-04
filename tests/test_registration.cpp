@@ -1,5 +1,6 @@
 #include <apexcloud/registration/icp.hpp>
 #include <apexcloud/registration/gicp.hpp>
+#include <apexcloud/registration/deskew.hpp>
 #include <iostream>
 #include <random>
 #include <stdexcept>
@@ -86,6 +87,50 @@ int main() {
     auto far_source=source;far_source.points.row(0).array()+=100;
     const auto far=apexcloud::gicp(far_source,target,options);
     check(!far.converged&&far.fitness==0&&!std::isfinite(far.rmse));
+  }
+  // SE(3) exp/log: round trips, small angles, composition along one twist.
+  {
+    std::mt19937_64 g(3);std::normal_distribution<double> n(0,1);
+    for(int i=0;i<200;++i){
+      apexcloud::Twist xi;for(int k=0;k<6;++k)xi[k]=n(g)*(i%4==0?1e-7:0.8);
+      if(xi.head<3>().norm()>3.0)xi.head<3>()*=2.5/xi.head<3>().norm();
+      const Eigen::Matrix4d t=apexcloud::se3_exp(xi);
+      check((t.topLeftCorner<3,3>().transpose()*t.topLeftCorner<3,3>()).isApprox(Eigen::Matrix3d::Identity(),1e-12));
+      check((apexcloud::se3_log(t)-xi).norm()<1e-9*(1+xi.norm()));
+      check((apexcloud::se3_exp(0.3*xi)*apexcloud::se3_exp(0.7*xi)-t).norm()<1e-9*(1+xi.norm()));
+    }
+    check(apexcloud::se3_exp(apexcloud::Twist::Zero()).isIdentity());
+    // Pure translation: exp is the translation itself.
+    apexcloud::Twist tr=apexcloud::Twist::Zero();tr.tail<3>()<<1,2,3;
+    check(apexcloud::se3_exp(tr).topRightCorner<3,1>().isApprox(Eigen::Vector3d(1,2,3)));
+  }
+  // Deskew: a static scene seen by a sensor under constant velocity is restored
+  // exactly in the reference frame; identity motion and zero times are no-ops.
+  {
+    std::mt19937_64 g(9);std::uniform_real_distribution<double> u(-20,20),tt(-0.05,0.05);
+    apexcloud::Twist xi;xi<<0.02,-0.05,0.4,6.0,1.5,-0.2;  // per second: rad and m
+    const std::size_t count=5000;apexcloud::PointCloud<double> world(count),seen(count);Eigen::VectorXd times(count);
+    seen.attributes["intensity"].resize(1,count);
+    for(std::size_t i=0;i<count;++i){
+      world.points.col(i)<<u(g),u(g),u(g)*0.2;times[i]=tt(g);
+      const Eigen::Matrix4d pose=apexcloud::se3_exp(xi*times[i]);  // sensor at t in the reference frame
+      seen.points.col(i)=pose.topLeftCorner<3,3>().transpose()*(world.points.col(i)-pose.topRightCorner<3,1>());
+      seen.attributes["intensity"](0,i)=double(i);
+    }
+    const double duration=0.1;const Eigen::Matrix4d motion=apexcloud::se3_exp(xi*duration);
+    const auto fixed=apexcloud::deskew(seen,times,motion,duration,1),fixed4=apexcloud::deskew(seen,times,motion,duration,4);
+    check((fixed.points-world.points).cwiseAbs().maxCoeff()<1e-9);
+    check(fixed.points==fixed4.points&&fixed.attributes.at("intensity")==seen.attributes.at("intensity"));
+    check(apexcloud::deskew(seen,times,Eigen::Matrix4d::Identity(),duration).points==seen.points);
+    check((apexcloud::deskew(seen,Eigen::VectorXd::Zero(count),motion,duration).points-seen.points).cwiseAbs().maxCoeff()<1e-15);
+    // Wrong motion scale leaves a residual, so the test above is not vacuous.
+    check((apexcloud::deskew(seen,times,motion,2*duration).points-world.points).cwiseAbs().maxCoeff()>1e-3);
+    auto bad=[&](auto&& f){bool threw=false;try{f();}catch(const std::invalid_argument&){threw=true;}check(threw);};
+    bad([&]{apexcloud::deskew(seen,Eigen::VectorXd(3),motion,duration);});
+    bad([&]{apexcloud::deskew(seen,times,motion,0.0);});
+    bad([&]{apexcloud::deskew(seen,times,Eigen::Matrix4d(2*Eigen::Matrix4d::Identity()),duration);});
+    Eigen::VectorXd nan_times=times;nan_times[5]=std::numeric_limits<double>::quiet_NaN();
+    bad([&]{apexcloud::deskew(seen,nan_times,motion,duration);});
   }
   std::cout<<"registration passed\n";
 }
