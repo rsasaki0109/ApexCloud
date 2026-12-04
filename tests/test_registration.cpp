@@ -151,6 +151,20 @@ int main() {
       check(got[i]==best);
     }
   }
+  // Same at FPFH scale: 33 dimensions, values up to 100, duplicate columns.
+  {
+    std::mt19937_64 g(81);std::uniform_real_distribution<double> v(0,100);
+    Eigen::MatrixXd pool(33,1500),queries(33,400);
+    for(Eigen::Index j=0;j<pool.cols();++j){if(j%10==9){pool.col(j)=pool.col(j-3);continue;}for(int r=0;r<33;++r)pool(r,j)=r%3?v(g)*0.1:v(g);}
+    for(Eigen::Index j=0;j<queries.cols();++j){if(j%5==0){queries.col(j)=pool.col(j*3);continue;}for(int r=0;r<33;++r)queries(r,j)=r%3?v(g)*0.1:v(g);}
+    std::vector<unsigned char> ok(1500,1),qok(400,1);
+    const auto got=apexcloud::detail::nearest_features(queries,pool,ok,qok,2);
+    for(std::size_t i=0;i<400;++i){
+      std::size_t best=0;double d=std::numeric_limits<double>::infinity();
+      for(std::size_t j=0;j<1500;++j){const double e=(queries.col(i)-pool.col(j)).squaredNorm();if(e<d){d=e;best=j;}}
+      check(got[i]==best);
+    }
+  }
   // Global registration: FPFH + RANSAC recovers a large rigid motion of an
   // asymmetric scene, identically for any thread count.
   {
@@ -179,20 +193,20 @@ int main() {
     const auto r1=apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,o);
     o.threads=4;const auto r4=apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,o);
     check(r1.converged&&r1.transformation==r4.transformation&&r1.iterations==r4.iterations&&r1.correspondences==r4.correspondences);
-    const Eigen::Matrix4d e=truth.inverse()*r1.transformation;
-    // RANSAC alone is accurate to the inlier threshold's scale: near-threshold
-    // wrong matches can join the best consensus set and bias it slightly.
-    check(Eigen::AngleAxisd(Eigen::Matrix3d(e.topLeftCorner<3,3>())).angle()<2e-2&&e.topRightCorner<3,1>().norm()<1e-1);
-    // Local refinement from the RANSAC pose recovers the motion precisely.
-    apexcloud::GICPOptions refine;refine.max_correspondence_distance=0.5;
-    const auto fine=apexcloud::gicp(source,target,refine,r1.transformation);
-    const Eigen::Matrix4d ef=truth.inverse()*fine.transformation;
-    check(Eigen::AngleAxisd(Eigen::Matrix3d(ef.topLeftCorner<3,3>())).angle()<1e-3&&ef.topRightCorner<3,1>().norm()<1e-2);
+    // RANSAC alone lands in the right basin; its accuracy is of the inlier
+    // threshold's scale (near-threshold wrong matches can join the best
+    // consensus set, and floating-point contraction changes which), so the
+    // precise check follows a local refinement.
+    auto coarse_ok=[&](const Eigen::Matrix4d& t){const Eigen::Matrix4d d=truth.inverse()*t;
+      return Eigen::AngleAxisd(Eigen::Matrix3d(d.topLeftCorner<3,3>())).angle()<0.09&&d.topRightCorner<3,1>().norm()<0.5;};
+    auto refined_ok=[&](const Eigen::Matrix4d& t){apexcloud::GICPOptions refine;refine.max_correspondence_distance=0.5;
+      const Eigen::Matrix4d d=truth.inverse()*apexcloud::gicp(source,target,refine,t).transformation;
+      return Eigen::AngleAxisd(Eigen::Matrix3d(d.topLeftCorner<3,3>())).angle()<1e-3&&d.topRightCorner<3,1>().norm()<1e-2;};
+    check(coarse_ok(r1.transformation)&&refined_ok(r1.transformation));
     check(r1.correspondences>=10&&r1.fitness>0&&r1.fitness<=1&&r1.rmse<=o.max_correspondence_distance);
     // A different seed still recovers the motion (not a lucky draw).
     o.seed=12345;const auto r2=apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,o);
-    const Eigen::Matrix4d e2=truth.inverse()*r2.transformation;
-    check(r2.converged&&Eigen::AngleAxisd(Eigen::Matrix3d(e2.topLeftCorner<3,3>())).angle()<2e-2&&e2.topRightCorner<3,1>().norm()<1e-1);
+    check(r2.converged&&coarse_ok(r2.transformation)&&refined_ok(r2.transformation));
     // Too few matches: not converged, identity transform. Invalid inputs throw.
     apexcloud::PointCloud<double> two(2);two.points<<0,1,0,0,0,0;Eigen::MatrixXd f2=Eigen::MatrixXd::Ones(33,2);
     const auto none=apexcloud::feature_ransac(two,f2,two,f2);check(!none.converged&&none.transformation.isIdentity());

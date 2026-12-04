@@ -3,6 +3,7 @@
 #include <apexcloud/registration/icp.hpp>
 #include <apexcloud/parallel/parallel.hpp>
 #include <Eigen/SVD>
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -64,46 +65,69 @@ inline std::size_t uniform_index(std::uint64_t& state,std::size_t n) {
   std::uint64_t x;do x=next();while(x>=limit);
   return static_cast<std::size_t>(x%bound);
 }
-// Exact nearest neighbour among the usable columns of a D x M feature matrix:
-// a KD-tree splitting the widest dimension at the median, leaves of up to 16
-// columns, squared L2 distances, ties to the lower column index. The far-cell
-// bound accumulates the squared offsets on every split dimension crossed, and
-// leaf distances stop accumulating once they exceed the current best.
+// Exact nearest neighbour among the usable columns of a D x M feature matrix
+// (squared L2 on the original values, ties to the lower column index). The tree
+// is built in the columns' principal-axis coordinates (an orthogonal change of
+// basis, so distances are preserved), splitting the highest-variance axis at the
+// median, with leaves of up to 16 columns. Rotated coordinates are used only to
+// prune: the far-cell bound accumulates the squared offsets on every axis
+// crossed and is lowered by a margin covering the rounding of the rotation, so
+// no cell that could hold the nearest (or a tie) is skipped. Leaf distances are
+// computed on the original values and stop accumulating once above the best.
 class FeatureTree {
  public:
   template<class F> FeatureTree(const Eigen::MatrixBase<F>& features,const std::vector<unsigned char>& ok)
       :data_(features.template cast<double>()) {
     for(std::size_t j=0;j<ok.size();++j)if(ok[j])ids_.push_back(j);
-    if(!ids_.empty())build(0,ids_.size());
+    if(ids_.empty())return;
+    // Principal axes of the usable columns: an orthogonal change of basis used
+    // only for splits and pruning bounds.
+    Eigen::VectorXd mean=Eigen::VectorXd::Zero(data_.rows());
+    for(auto j:ids_)mean+=data_.col(static_cast<Eigen::Index>(j));
+    mean/=double(ids_.size());
+    Eigen::MatrixXd cov=Eigen::MatrixXd::Zero(data_.rows(),data_.rows());
+    for(auto j:ids_){const Eigen::VectorXd d=data_.col(static_cast<Eigen::Index>(j))-mean;cov.noalias()+=d*d.transpose();}
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(cov);
+    basis_=eig.eigenvectors().rowwise().reverse().transpose();  // rows: axes by decreasing variance
+    rotated_=basis_*data_;
+    for(auto j:ids_)radius_=std::max(radius_,data_.col(static_cast<Eigen::Index>(j)).norm());
+    build(0,ids_.size());
   }
   // Index of the nearest usable column, or SIZE_MAX when there is none.
   template<class Q> std::size_t nearest(const Eigen::MatrixBase<Q>& q) const {
     std::size_t best=std::numeric_limits<std::size_t>::max();double d=std::numeric_limits<double>::infinity();
     if(nodes_.empty())return best;
-    const Eigen::VectorXd query=q.template cast<double>();Eigen::VectorXd offset=Eigen::VectorXd::Zero(query.size());
-    search(0,query,offset,0.0,best,d);
+    const Eigen::VectorXd query=q.template cast<double>(),rq=basis_*query;Eigen::VectorXd offset=Eigen::VectorXd::Zero(query.size());
+    // Each rotated coordinate is off by at most ~D eps (|q| + R) (R: largest
+    // column norm), so a bound summed over D axes is off by well under
+    // 1e-11 (|q| + R)^2 for D <= 1000; pruning subtracts that margin.
+    const double scale=query.norm()+radius_;
+    if(!std::isfinite(scale))throw std::invalid_argument("feature magnitudes overflow");
+    const double margin=1e-11*scale*scale*std::max<double>(1.0,static_cast<double>(query.size())/33.0);
+    search(0,query,rq,offset,0.0,margin,best,d);
     return best;
   }
  private:
   struct Node {std::size_t first,last;std::ptrdiff_t left=-1,right=-1;Eigen::Index dim=0;double split=0;};
-  Eigen::MatrixXd data_;std::vector<std::size_t> ids_;std::vector<Node> nodes_;
+  Eigen::MatrixXd data_,rotated_,basis_;std::vector<std::size_t> ids_;std::vector<Node> nodes_;double radius_=0;
   std::ptrdiff_t build(std::size_t first,std::size_t last) {
     const auto id=static_cast<std::ptrdiff_t>(nodes_.size());nodes_.push_back({first,last});
     if(last-first<=16)return id;
-    Eigen::VectorXd lo=data_.col(static_cast<Eigen::Index>(ids_[first])),hi=lo;
-    for(auto k=first+1;k<last;++k){const auto c=data_.col(static_cast<Eigen::Index>(ids_[k]));lo=lo.cwiseMin(c);hi=hi.cwiseMax(c);}
-    Eigen::Index dim;(hi-lo).maxCoeff(&dim);
-    if(!(hi[dim]>lo[dim]))return id;  // all columns equal: one leaf
+    Eigen::VectorXd mean=Eigen::VectorXd::Zero(data_.rows()),sq=mean;
+    for(auto k=first;k<last;++k){const auto c=rotated_.col(static_cast<Eigen::Index>(ids_[k]));mean+=c;sq+=c.cwiseProduct(c);}
+    const double cnt=double(last-first);Eigen::VectorXd var=sq/cnt-(mean/cnt).cwiseProduct(mean/cnt);
+    Eigen::Index dim;var.maxCoeff(&dim);
+    if(!(var[dim]>0))return id;
     const auto mid=first+(last-first)/2;
     std::nth_element(ids_.begin()+static_cast<std::ptrdiff_t>(first),ids_.begin()+static_cast<std::ptrdiff_t>(mid),ids_.begin()+static_cast<std::ptrdiff_t>(last),
-      [&](std::size_t a,std::size_t b){return data_(dim,static_cast<Eigen::Index>(a))<data_(dim,static_cast<Eigen::Index>(b));});
-    const double split=data_(dim,static_cast<Eigen::Index>(ids_[mid]));
+      [&](std::size_t a,std::size_t b){return rotated_(dim,static_cast<Eigen::Index>(a))<rotated_(dim,static_cast<Eigen::Index>(b));});
+    const double split=rotated_(dim,static_cast<Eigen::Index>(ids_[mid]));
     const auto left=build(first,mid),right=build(mid,last);
     nodes_[static_cast<std::size_t>(id)].left=left;nodes_[static_cast<std::size_t>(id)].right=right;
     nodes_[static_cast<std::size_t>(id)].dim=dim;nodes_[static_cast<std::size_t>(id)].split=split;
     return id;
   }
-  void search(std::ptrdiff_t id,const Eigen::VectorXd& q,Eigen::VectorXd& offset,double bound,std::size_t& best,double& d) const {
+  void search(std::ptrdiff_t id,const Eigen::VectorXd& q,const Eigen::VectorXd& rq,Eigen::VectorXd& offset,double bound,double margin,std::size_t& best,double& d) const {
     const auto& n=nodes_[static_cast<std::size_t>(id)];
     if(n.left<0){
       const auto rows=data_.rows();
@@ -118,9 +142,9 @@ class FeatureTree {
       }
       return;
     }
-    const double diff=q[n.dim]-n.split;
+    const double diff=rq[n.dim]-n.split;
     const auto near=diff<0?n.left:n.right,far=diff<0?n.right:n.left;
-    search(near,q,offset,bound,best,d);
+    search(near,q,rq,offset,bound,margin,best,d);
     // Left values are <= split and right values >= split, so every point in the
     // far cell is at least |diff| away on this dimension, in addition to the
     // offsets already crossed on other dimensions (each dimension keeps its
@@ -128,7 +152,7 @@ class FeatureTree {
     // a small relative margin; equality is visited for index ties.
     const double previous=offset[n.dim];
     const double far_bound=bound-previous*previous+diff*diff;
-    if(far_bound*(1-1e-12)<=d){offset[n.dim]=diff;search(far,q,offset,far_bound,best,d);offset[n.dim]=previous;}
+    if(far_bound-margin<=d){offset[n.dim]=diff;search(far,q,rq,offset,far_bound,margin,best,d);offset[n.dim]=previous;}
   }
 };
 // Nearest usable `pool` column for every usable `queries` column (SIZE_MAX for
