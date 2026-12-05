@@ -36,7 +36,7 @@ See [research](docs/research.md), [architecture](docs/architecture.md) and
 | Spatial | Exact KD-tree and real octree nearest/kNN/radius, capped radius count, KD batch queries and reusable kNN workspace, incremental spatial hash grid with stable IDs, voxel hash map, two-level sparse 8³-block voxel grid | Incremental KD/octree mutation, lock-free concurrent updates |
 | Geometry/features | PCA, neighborhood normal/covariance-based curvature, FPFH (33-bin, threaded, deterministic), point-to-line/plane distances, voxel occupancy change detection | PFH, SHOT, ISS, convex hull |
 | Segmentation | Seeded plane RANSAC with TLS refinement, Euclidean clustering, DBSCAN | Generic model RANSAC, line/sphere/cylinder models, region growing, ground extraction |
-| Registration | Rigid point-to-point ICP, plane-to-plane GICP (threaded, deterministic), distance correspondence rejection, final RMSE/fitness | Point-to-plane ICP, VGICP, NDT, robust kernels, global registration |
+| Registration | Rigid point-to-point ICP, plane-to-plane GICP (threaded, deterministic), feature RANSAC global registration (deterministic), constant-velocity deskew with SE(3) exp/log, distance correspondence rejection, final RMSE/fitness | Point-to-plane ICP, VGICP, NDT, robust kernels, TEASER-style certifiable registration |
 | Advanced | Lossless XOR/varint compression with CRC32, incremental point/hash updates, voxel change detection | Probabilistic occupancy mapping, ray casting, surface reconstruction |
 | Parallel | Explicit std::jthread static chunks; parallel normal estimation and query benchmark | Persistent pool, runtime SIMD dispatch, OpenMP backend |
 | Ecosystem | Installable CMake package, standalone examples, CI workflows, benchmark/report tools | Python/NumPy bindings, ROS2 adapters, CUDA backend, PCL conversion utilities |
@@ -137,6 +137,30 @@ not proof of a correct alignment. `rmse` and `fitness` describe the final transf
 
 Run `build/apexcloud_pipeline [input.pcd] [output.ply]` for a complete example.
 
+### Registration without an initial guess
+
+```cpp
+// Coarse clouds for the global stage (voxel v), finer ones for refinement.
+auto src = apexcloud::voxel_downsample(source, v), tgt = apexcloud::voxel_downsample(target, v);
+auto sn = apexcloud::estimate_normals(src, 20), tn = apexcloud::estimate_normals(tgt, 20);
+auto sf = apexcloud::compute_fpfh(src, sn.normals, 5 * v), tf = apexcloud::compute_fpfh(tgt, tn.normals, 5 * v);
+apexcloud::FeatureRANSACOptions ransac;
+ransac.max_correspondence_distance = 1.5 * v;
+auto coarse = apexcloud::feature_ransac(src, sf.histograms, tgt, tf.histograms, ransac);
+apexcloud::GICPOptions options;
+options.max_correspondence_distance = 2 * v;
+auto fine = apexcloud::gicp(fine_source, fine_target, options, coarse.transformation);
+```
+
+`compute_fpfh`, `feature_ransac` and `gicp` give identical results for any
+`threads` value. `feature_ransac` is seeded (`options.seed`) and reports
+`converged = false` when no consensus is found. For moving LiDAR, `deskew(cloud,
+times, motion, duration)` removes intra-scan motion under constant velocity, for
+example with the previous frame-to-frame estimate. `KDTree::radius_count(q, r,
+cap)` counts neighbours and stops at `cap`. `build/apexcloud_registration
+[source.ply target.ply [voxel]]` runs the whole pipeline; without arguments it
+registers a synthetic scene under a known motion.
+
 ## Benchmark results
 
 Published local data, environment and limitations:
@@ -162,6 +186,8 @@ Published local data, environment and limitations:
 - [Real-data evaluation (six Boreas sequences, real GICP pairs)](docs/real_data_evaluation.md)
 - [Erratum: Aeva fixture record layout](docs/aeva_layout_erratum.md)
 - [Real-sequence odometry and point features vs PCL](docs/odometry_and_features.md)
+- [Deskew and global registration (vs Open3D)](docs/deskew_and_global_registration.md)
+- [Open3D and Stanford object scans](docs/broad_evaluation.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
 - [Raw CSV and environment](docs/benchmarks/)

@@ -14,6 +14,8 @@
 // Coordinates are identical doubles for ApexCloud and floats for PCL (the PLY is
 // float32, so no rounding enters). Timings are medians over --repeats runs after
 // one warmup, single thread and four threads (PCL's OMP variants).
+// --scale S multiplies every length (outlier radius, voxel and FPFH radius) for
+// clouds of another size; operation names keep the LiDAR-scale labels.
 #include <apexcloud/features/fpfh.hpp>
 #include <apexcloud/features/normals.hpp>
 #include <apexcloud/filters/filters.hpp>
@@ -70,15 +72,16 @@ void compare_sets(const std::string& label,const std::string& op,std::vector<std
 } // namespace
 
 int main(int argc,char** argv){try{
-  std::string input,label="scan";
+  std::string input,label="scan";double scale=1.0;
   for(int i=1;i<argc;++i){const std::string a=argv[i];require(i+1<argc,"missing value");const std::string v=argv[++i];
-    if(a=="--input")input=v;else if(a=="--label")label=v;else if(a=="--repeats")repeats=std::stoull(v);else throw std::runtime_error("unknown option "+a);}
+    if(a=="--input")input=v;else if(a=="--label")label=v;else if(a=="--repeats")repeats=std::stoull(v);else if(a=="--scale")scale=std::stod(v);else throw std::runtime_error("unknown option "+a);}
   require(!input.empty()&&repeats>0,"--input is required");
   const auto scan=apexcloud::read_ply<double>(input);Cloud cloud(scan.size());cloud.points=scan.points;
   cloud.attributes["index"].resize(1,static_cast<Eigen::Index>(cloud.size()));
   for(std::size_t i=0;i<cloud.size();++i)cloud.attributes["index"](0,static_cast<Eigen::Index>(i))=double(i);
   const auto pc=to_pcl(cloud);
-  std::cout<<std::setprecision(10)<<"# points="<<cloud.size()<<"; warmups=1; repeats="<<repeats<<"\n";
+  require(std::isfinite(scale)&&scale>0,"--scale must be positive");
+  std::cout<<std::setprecision(10)<<"# points="<<cloud.size()<<"; warmups=1; repeats="<<repeats<<"; length scale="<<scale<<"\n";
   std::cout<<"kind,dataset,operation,implementation_or_metric,threads_or_value,median_ms,min_ms,max_ms\n";
   const Eigen::Vector3d origin=Eigen::Vector3d::Zero();
   // Normals.
@@ -113,40 +116,40 @@ int main(int argc,char** argv){try{
   // Radius outlier removal.
   {
     Cloud kept;std::vector<int> pk;
-    for(std::size_t t:{1,4})timed(label,"ror_r0.5_n5","apexcloud",t,[&]{kept=apexcloud::radius_outlier_removal(cloud,0.5,5,t);});
-    timed(label,"ror_r0.5_n5","pcl",1,[&]{pcl::RadiusOutlierRemoval<pcl::PointXYZ> f;f.setInputCloud(pc);f.setRadiusSearch(0.5);f.setMinNeighborsInRadius(5);f.filter(pk);});
+    for(std::size_t t:{1,4})timed(label,"ror_r0.5_n5","apexcloud",t,[&]{kept=apexcloud::radius_outlier_removal(cloud,0.5*scale,5,t);});
+    timed(label,"ror_r0.5_n5","pcl",1,[&]{pcl::RadiusOutlierRemoval<pcl::PointXYZ> f;f.setInputCloud(pc);f.setRadiusSearch(0.5*scale);f.setMinNeighborsInRadius(5);f.filter(pk);});
     compare_sets(label,"ror_r0.5_n5",kept_indices(kept),pk);
   }
   // FPFH on a 0.5 m voxel cloud with shared normals.
   {
-    Cloud xyz(cloud.size());xyz.points=cloud.points;const auto down=apexcloud::voxel_downsample(xyz,0.5);
+    Cloud xyz(cloud.size());xyz.points=cloud.points;const auto down=apexcloud::voxel_downsample(xyz,0.5*scale);
     auto dn=apexcloud::estimate_normals(down,20,origin,4);
     // Both libraries get exactly the same normals: float values, as PCL stores them.
     dn.normals=dn.normals.cast<float>().cast<double>();
     const auto dp=to_pcl(down);pcl::PointCloud<pcl::Normal>::Ptr normals(new pcl::PointCloud<pcl::Normal>);normals->resize(down.size());
     for(std::size_t i=0;i<down.size();++i){const auto n=dn.normals.col(static_cast<Eigen::Index>(i));(*normals)[i].normal_x=float(n.x());(*normals)[i].normal_y=float(n.y());(*normals)[i].normal_z=float(n.z());}
-    std::cout<<"# fpfh: voxel 0.5 m -> "<<down.size()<<" points, radius 1.25 m\n";
+    std::cout<<"# fpfh: voxel "<<0.5*scale<<" -> "<<down.size()<<" points, radius "<<1.25*scale<<"\n";
     apexcloud::FPFHResult af;pcl::PointCloud<pcl::FPFHSignature33> pf;
-    for(std::size_t t:{1,4})timed(label,"fpfh_r1.25","apexcloud",t,[&]{af=apexcloud::compute_fpfh(down,dn.normals,1.25,t);});
+    for(std::size_t t:{1,4})timed(label,"fpfh_r1.25","apexcloud",t,[&]{af=apexcloud::compute_fpfh(down,dn.normals,1.25*scale,t);});
     // PCL is given only points with valid normals, as ApexCloud excludes the rest.
     pcl::IndicesPtr valid(new std::vector<int>);
     for(std::size_t i=0;i<down.size();++i)if(dn.valid[i])valid->push_back(int(i));
     pcl::PointCloud<pcl::PointXYZ>::Ptr vp(new pcl::PointCloud<pcl::PointXYZ>);pcl::PointCloud<pcl::Normal>::Ptr vn(new pcl::PointCloud<pcl::Normal>);
     for(int i:*valid){vp->push_back((*dp)[i]);vn->push_back((*normals)[i]);}
     timed(label,"fpfh_r1.25","pcl",1,[&]{pcl::FPFHEstimation<pcl::PointXYZ,pcl::Normal,pcl::FPFHSignature33> f;f.setInputCloud(vp);f.setInputNormals(vn);
-      f.setSearchMethod(pcl::search::KdTree<pcl::PointXYZ>::Ptr(new pcl::search::KdTree<pcl::PointXYZ>));f.setRadiusSearch(1.25);f.compute(pf);});
+      f.setSearchMethod(pcl::search::KdTree<pcl::PointXYZ>::Ptr(new pcl::search::KdTree<pcl::PointXYZ>));f.setRadiusSearch(1.25*scale);f.compute(pf);});
     timed(label,"fpfh_r1.25","pcl_omp",4,[&]{pcl::FPFHEstimationOMP<pcl::PointXYZ,pcl::Normal,pcl::FPFHSignature33> f(4);f.setInputCloud(vp);f.setInputNormals(vn);
-      f.setSearchMethod(pcl::search::KdTree<pcl::PointXYZ>::Ptr(new pcl::search::KdTree<pcl::PointXYZ>));f.setRadiusSearch(1.25);f.compute(pf);});
-    std::vector<double> l1,sparse;apexcloud::KDTree<double> dtree(down);
+      f.setSearchMethod(pcl::search::KdTree<pcl::PointXYZ>::Ptr(new pcl::search::KdTree<pcl::PointXYZ>));f.setRadiusSearch(1.25*scale);f.compute(pf);});
+    std::vector<double> l1,sparse;apexcloud::KDTree<double> dtree(down);const double fr=1.25*scale;
     for(std::size_t j=0;j<valid->size();++j){
       const auto i=static_cast<std::size_t>((*valid)[j]);require(af.valid[i],"FPFH validity differs");double s=0;
       for(int b=0;b<33;++b)s+=std::abs(af.histograms(b,static_cast<Eigen::Index>(i))-double(pf[j].histogram[b]));
-      l1.push_back(s);if(s>10)sparse.push_back(double(dtree.radius_count(down.points.col(static_cast<Eigen::Index>(i)),1.25)));
+      l1.push_back(s);if(s>10)sparse.push_back(double(dtree.radius_count(down.points.col(static_cast<Eigen::Index>(i)),fr)));
     }
     metric(label,"fpfh_r1.25","points",double(l1.size()));
     metric(label,"fpfh_r1.25","median_l1",quantile(l1,0.5));metric(label,"fpfh_r1.25","p90_l1",quantile(l1,0.9));
     metric(label,"fpfh_r1.25","p99_l1",quantile(l1,0.99));metric(label,"fpfh_r1.25","max_l1",quantile(l1,1.0));
-    std::vector<double> all;for(int i:*valid)all.push_back(double(dtree.radius_count(down.points.col(i),1.25)));
+    std::vector<double> all;for(int i:*valid)all.push_back(double(dtree.radius_count(down.points.col(i),fr)));
     metric(label,"fpfh_r1.25","median_neighbours_all",quantile(all,0.5));
     metric(label,"fpfh_r1.25","points_l1_over_10",double(sparse.size()));
     if(!sparse.empty())metric(label,"fpfh_r1.25","median_neighbours_l1_over_10",quantile(sparse,0.5));
