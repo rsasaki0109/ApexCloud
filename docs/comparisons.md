@@ -2,7 +2,41 @@
 
 These are measurements on the recorded Linux x86-64 shared development host, not a claim of a general performance lead. Every within-pair comparison uses the same logical input and documented parameters. Inputs and scalar precision differ between experiments, so do not compare unrelated rows as a single ranking. Lower times are better.
 
-## Current: real-sequence odometry and point features
+## Current: Open3D and Stanford object scans
+
+Against Open3D 0.20, on the six Boreas scans and the Stanford dragon, with
+identical outputs (k10 distances, radius counts and normals agree):
+- **Build:** 0.18–0.56× of Open3D's time.
+- **k10:** 0.47–0.81×.
+- **Radius:** 0.34–0.59×.
+- **Normals:** 0.62–0.99×.
+- **Voxel:** 0.32–0.66× on LiDAR, but 1.08–1.28× on the dense dragon.
+
+On the dragon against PCL, the outlier filters keep identical sets in 0.28–0.82×
+of PCL's time, and FPFH matches PCL in 0.47×.
+
+**Open weakness:** k10 for probes far off a thin surface is up to 5× slower than
+nanoflann. A tight-box bound prototype closes most of it.
+
+[Report](broad_evaluation.md).
+
+## Current: deskew and global registration
+
+On the 100-frame real Boreas sequences:
+- **Deskew:** constant-velocity deskew cuts odometry drift from 3.87% to 1.30%
+  (summer) and from 1.97% to 1.26% (Aeva), at no measurable cost per pair.
+- **Global registration against Open3D 0.20:** FPFH + RANSAC + GICP, with no
+  initial guess, on pairs 2.5–11 m apart.
+  - ApexCloud registers 62 of 65 pairs (Boreas plus Stanford bunny), Open3D 59
+    of 65.
+  - The ApexCloud global stage takes 0.50–0.67× of Open3D's time
+    single-threaded and 0.61–0.82× with four threads.
+  - Open3D's thread count is now set with `set_max_threads`. An earlier "1-thread"
+    figure used about 3.5 cores and has been corrected.
+
+[Report](deskew_and_global_registration.md).
+
+## Earlier: real-sequence odometry and point features
 
 On real Boreas data, ratios to the competitor measured in the same process:
 - **Odometry (100 consecutive frames, scan to scan):** ApexCloud and small_gicp

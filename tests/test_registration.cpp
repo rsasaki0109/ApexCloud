@@ -1,5 +1,10 @@
 #include <apexcloud/registration/icp.hpp>
 #include <apexcloud/registration/gicp.hpp>
+#include <apexcloud/registration/deskew.hpp>
+#include <apexcloud/registration/global.hpp>
+#include <apexcloud/features/fpfh.hpp>
+#include <apexcloud/features/normals.hpp>
+#include <algorithm>
 #include <iostream>
 #include <random>
 #include <stdexcept>
@@ -86,6 +91,129 @@ int main() {
     auto far_source=source;far_source.points.row(0).array()+=100;
     const auto far=apexcloud::gicp(far_source,target,options);
     check(!far.converged&&far.fitness==0&&!std::isfinite(far.rmse));
+  }
+  // SE(3) exp/log: round trips, small angles, composition along one twist.
+  {
+    std::mt19937_64 g(3);std::normal_distribution<double> n(0,1);
+    for(int i=0;i<200;++i){
+      apexcloud::Twist xi;for(int k=0;k<6;++k)xi[k]=n(g)*(i%4==0?1e-7:0.8);
+      if(xi.head<3>().norm()>3.0)xi.head<3>()*=2.5/xi.head<3>().norm();
+      const Eigen::Matrix4d t=apexcloud::se3_exp(xi);
+      check((t.topLeftCorner<3,3>().transpose()*t.topLeftCorner<3,3>()).isApprox(Eigen::Matrix3d::Identity(),1e-12));
+      check((apexcloud::se3_log(t)-xi).norm()<1e-9*(1+xi.norm()));
+      check((apexcloud::se3_exp(0.3*xi)*apexcloud::se3_exp(0.7*xi)-t).norm()<1e-9*(1+xi.norm()));
+    }
+    check(apexcloud::se3_exp(apexcloud::Twist::Zero()).isIdentity());
+    // Pure translation: exp is the translation itself.
+    apexcloud::Twist tr=apexcloud::Twist::Zero();tr.tail<3>()<<1,2,3;
+    check(apexcloud::se3_exp(tr).topRightCorner<3,1>().isApprox(Eigen::Vector3d(1,2,3)));
+  }
+  // Deskew: a static scene seen by a sensor under constant velocity is restored
+  // exactly in the reference frame; identity motion and zero times are no-ops.
+  {
+    std::mt19937_64 g(9);std::uniform_real_distribution<double> u(-20,20),tt(-0.05,0.05);
+    apexcloud::Twist xi;xi<<0.02,-0.05,0.4,6.0,1.5,-0.2;  // per second: rad and m
+    const std::size_t count=5000;apexcloud::PointCloud<double> world(count),seen(count);Eigen::VectorXd times(count);
+    seen.attributes["intensity"].resize(1,count);
+    for(std::size_t i=0;i<count;++i){
+      world.points.col(i)<<u(g),u(g),u(g)*0.2;times[i]=tt(g);
+      const Eigen::Matrix4d pose=apexcloud::se3_exp(xi*times[i]);  // sensor at t in the reference frame
+      seen.points.col(i)=pose.topLeftCorner<3,3>().transpose()*(world.points.col(i)-pose.topRightCorner<3,1>());
+      seen.attributes["intensity"](0,i)=double(i);
+    }
+    const double duration=0.1;const Eigen::Matrix4d motion=apexcloud::se3_exp(xi*duration);
+    const auto fixed=apexcloud::deskew(seen,times,motion,duration,1),fixed4=apexcloud::deskew(seen,times,motion,duration,4);
+    check((fixed.points-world.points).cwiseAbs().maxCoeff()<1e-9);
+    check(fixed.points==fixed4.points&&fixed.attributes.at("intensity")==seen.attributes.at("intensity"));
+    check(apexcloud::deskew(seen,times,Eigen::Matrix4d::Identity(),duration).points==seen.points);
+    check((apexcloud::deskew(seen,Eigen::VectorXd::Zero(count),motion,duration).points-seen.points).cwiseAbs().maxCoeff()<1e-15);
+    // Wrong motion scale leaves a residual, so the test above is not vacuous.
+    check((apexcloud::deskew(seen,times,motion,2*duration).points-world.points).cwiseAbs().maxCoeff()>1e-3);
+    auto bad=[&](auto&& f){bool threw=false;try{f();}catch(const std::invalid_argument&){threw=true;}check(threw);};
+    bad([&]{apexcloud::deskew(seen,Eigen::VectorXd(3),motion,duration);});
+    bad([&]{apexcloud::deskew(seen,times,motion,0.0);});
+    bad([&]{apexcloud::deskew(seen,times,Eigen::Matrix4d(2*Eigen::Matrix4d::Identity()),duration);});
+    Eigen::VectorXd nan_times=times;nan_times[5]=std::numeric_limits<double>::quiet_NaN();
+    bad([&]{apexcloud::deskew(seen,nan_times,motion,duration);});
+  }
+  // Feature-space tree: exact nearest column with ties to the lower index,
+  // unusable columns skipped, against brute force (with duplicate columns).
+  {
+    std::mt19937_64 g(8);std::uniform_int_distribution<int> q(0,4);
+    Eigen::MatrixXd pool(7,900),queries(7,300);
+    for(Eigen::Index j=0;j<pool.cols();++j)for(int r=0;r<7;++r)pool(r,j)=q(g);
+    for(Eigen::Index j=0;j<queries.cols();++j)for(int r=0;r<7;++r)queries(r,j)=q(g)+0.5*(j%2);
+    std::vector<unsigned char> ok(900,1),qok(300,1);for(std::size_t j=0;j<900;j+=7)ok[j]=0;qok[3]=0;
+    const auto got=apexcloud::detail::nearest_features(queries,pool,ok,qok,3);
+    for(std::size_t i=0;i<300;++i){
+      std::size_t best=std::numeric_limits<std::size_t>::max();double d=std::numeric_limits<double>::infinity();
+      if(qok[i])for(std::size_t j=0;j<900;++j)if(ok[j]){const double e=(queries.col(i)-pool.col(j)).squaredNorm();if(e<d){d=e;best=j;}}
+      check(got[i]==best);
+    }
+  }
+  // Same at FPFH scale: 33 dimensions, values up to 100, duplicate columns.
+  {
+    std::mt19937_64 g(81);std::uniform_real_distribution<double> v(0,100);
+    Eigen::MatrixXd pool(33,1500),queries(33,400);
+    for(Eigen::Index j=0;j<pool.cols();++j){if(j%10==9){pool.col(j)=pool.col(j-3);continue;}for(int r=0;r<33;++r)pool(r,j)=r%3?v(g)*0.1:v(g);}
+    for(Eigen::Index j=0;j<queries.cols();++j){if(j%5==0){queries.col(j)=pool.col(j*3);continue;}for(int r=0;r<33;++r)queries(r,j)=r%3?v(g)*0.1:v(g);}
+    std::vector<unsigned char> ok(1500,1),qok(400,1);
+    const auto got=apexcloud::detail::nearest_features(queries,pool,ok,qok,2);
+    for(std::size_t i=0;i<400;++i){
+      std::size_t best=0;double d=std::numeric_limits<double>::infinity();
+      for(std::size_t j=0;j<1500;++j){const double e=(queries.col(i)-pool.col(j)).squaredNorm();if(e<d){d=e;best=j;}}
+      check(got[i]==best);
+    }
+  }
+  // Global registration: FPFH + RANSAC recovers a large rigid motion of an
+  // asymmetric scene, identically for any thread count.
+  {
+    // Randomly sampled surfaces: regular grids would give many identical FPFH.
+    std::vector<Eigen::Vector3d> pts;std::mt19937_64 rg(21);std::uniform_real_distribution<double> u(0,1);
+    const double pi=3.14159265358979323846;
+    for(int i=0;i<3000;++i)pts.emplace_back(6*u(rg),6*u(rg),0);                                   // floor
+    for(int i=0;i<1200;++i)pts.emplace_back(0,6*u(rg),2.5*u(rg));                                 // wall
+    for(int i=0;i<600;++i){const double a=u(rg),b=u(rg);const int f=i%3;
+      if(f==0)pts.emplace_back(2+1.2*a,3+0.8*b,1.0);else if(f==1)pts.emplace_back(2+1.2*a,3,1.0*b);else pts.emplace_back(3.2,3+0.8*a,1.0*b);}  // box
+    for(int i=0;i<1200;++i){const double th=2*pi*u(rg),z=2*u(rg)-1,r=std::sqrt(1-z*z);pts.emplace_back(4.5+0.7*r*std::cos(th),1.2+0.7*r*std::sin(th),0.7+0.7*z);}  // sphere
+    for(int i=0;i<800;++i){const double th=2*pi*u(rg);pts.emplace_back(1.2+0.4*std::cos(th),4.6+0.4*std::sin(th),2*u(rg));}  // cylinder
+    for(int i=0;i<600;++i){const double th=pi*u(rg),z=1.5*u(rg);pts.emplace_back(5.2+0.5*std::cos(th),4.5+0.9*std::sin(th),z);}  // half cylinder
+    apexcloud::PointCloud<double> target(pts.size());for(std::size_t i=0;i<pts.size();++i)target.points.col(i)=pts[i];
+    Eigen::Matrix4d truth=Eigen::Matrix4d::Identity();
+    truth.topLeftCorner<3,3>()=(Eigen::AngleAxisd(2.1,Eigen::Vector3d::UnitZ())*Eigen::AngleAxisd(0.4,Eigen::Vector3d::UnitX())).toRotationMatrix();
+    truth.topRightCorner<3,1>()<<10,-5,3;
+    // Source: the same points moved by truth^-1 and shuffled.
+    std::vector<std::size_t> perm(pts.size());for(std::size_t i=0;i<perm.size();++i)perm[i]=i;
+    std::mt19937_64 sh(4);std::shuffle(perm.begin(),perm.end(),sh);
+    const Eigen::Matrix4d inv=truth.inverse();apexcloud::PointCloud<double> source(pts.size());
+    for(std::size_t i=0;i<perm.size();++i)source.points.col(i)=inv.topLeftCorner<3,3>()*pts[perm[i]]+inv.topRightCorner<3,1>();
+    const auto tn=apexcloud::estimate_normals(target,15),sn=apexcloud::estimate_normals(source,15);
+    const auto tf=apexcloud::compute_fpfh(target,tn.normals,0.5,2),sf=apexcloud::compute_fpfh(source,sn.normals,0.5,2);
+    apexcloud::FeatureRANSACOptions o;o.max_correspondence_distance=0.15;o.seed=7;o.threads=1;
+    const auto r1=apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,o);
+    o.threads=4;const auto r4=apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,o);
+    check(r1.converged&&r1.transformation==r4.transformation&&r1.iterations==r4.iterations&&r1.correspondences==r4.correspondences);
+    // RANSAC alone lands in the right basin; its accuracy is of the inlier
+    // threshold's scale (near-threshold wrong matches can join the best
+    // consensus set, and floating-point contraction changes which), so the
+    // precise check follows a local refinement.
+    auto coarse_ok=[&](const Eigen::Matrix4d& t){const Eigen::Matrix4d d=truth.inverse()*t;
+      return Eigen::AngleAxisd(Eigen::Matrix3d(d.topLeftCorner<3,3>())).angle()<0.09&&d.topRightCorner<3,1>().norm()<0.5;};
+    auto refined_ok=[&](const Eigen::Matrix4d& t){apexcloud::GICPOptions refine;refine.max_correspondence_distance=0.5;
+      const Eigen::Matrix4d d=truth.inverse()*apexcloud::gicp(source,target,refine,t).transformation;
+      return Eigen::AngleAxisd(Eigen::Matrix3d(d.topLeftCorner<3,3>())).angle()<1e-3&&d.topRightCorner<3,1>().norm()<1e-2;};
+    check(coarse_ok(r1.transformation)&&refined_ok(r1.transformation));
+    check(r1.correspondences>=10&&r1.fitness>0&&r1.fitness<=1&&r1.rmse<=o.max_correspondence_distance);
+    // A different seed still recovers the motion (not a lucky draw).
+    o.seed=12345;const auto r2=apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,o);
+    check(r2.converged&&coarse_ok(r2.transformation)&&refined_ok(r2.transformation));
+    // Too few matches: not converged, identity transform. Invalid inputs throw.
+    apexcloud::PointCloud<double> two(2);two.points<<0,1,0,0,0,0;Eigen::MatrixXd f2=Eigen::MatrixXd::Ones(33,2);
+    const auto none=apexcloud::feature_ransac(two,f2,two,f2);check(!none.converged&&none.transformation.isIdentity());
+    auto bad=[&](auto&& f){bool threw=false;try{f();}catch(const std::invalid_argument&){threw=true;}check(threw);};
+    bad([&]{apexcloud::feature_ransac(source,sf.histograms.leftCols(5),target,tf.histograms);});
+    apexcloud::FeatureRANSACOptions wrong;wrong.confidence=1.0;bad([&]{apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,wrong);});
+    wrong=apexcloud::FeatureRANSACOptions{};wrong.max_correspondence_distance=0;bad([&]{apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,wrong);});
   }
   std::cout<<"registration passed\n";
 }
