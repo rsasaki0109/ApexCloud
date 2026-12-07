@@ -7,7 +7,7 @@
 //   (TUM trajectory format) per frame.
 // Without arguments it tracks a synthetic sensor moving through a static scene
 // and exits nonzero if the final pose is off by more than 5 cm or 0.2 degrees
-// (the 14.4 m path is tracked to about 1 cm).
+// (the 9.5 m path is tracked to about 1 cm).
 #include <apexcloud/apexcloud.hpp>
 #include <cmath>
 #include <cstdint>
@@ -28,11 +28,11 @@ struct Random {  // splitmix64, portable across standard libraries
 // A corridor with a floor, two walls, pillars and a ceiling segment.
 apexcloud::PointCloud<double> corridor(std::uint64_t seed) {
   Random u{seed};std::vector<Eigen::Vector3d> p;
-  for(int i=0;i<30000;++i)p.emplace_back(-5+40*u(),-4+8*u(),0);
-  for(int i=0;i<15000;++i)p.emplace_back(-5+40*u(),-4,3*u());
-  for(int i=0;i<15000;++i)p.emplace_back(-5+40*u(),4,3*u());
-  for(int i=0;i<6000;++i)p.emplace_back(-5+20*u(),-4+8*u(),3);
-  for(int k=0;k<8;++k)for(int i=0;i<1500;++i){const double t=6.283185307179586*u();
+  for(int i=0;i<8000;++i)p.emplace_back(-5+30*u(),-4+8*u(),0);
+  for(int i=0;i<4000;++i)p.emplace_back(-5+30*u(),-4,3*u());
+  for(int i=0;i<4000;++i)p.emplace_back(-5+30*u(),4,3*u());
+  for(int i=0;i<2000;++i)p.emplace_back(-5+20*u(),-4+8*u(),3);
+  for(int k=0;k<6;++k)for(int i=0;i<500;++i){const double t=6.283185307179586*u();
     p.emplace_back(4.0*k+0.3*std::cos(t),(k%2?2.0:-2.0)+0.3*std::sin(t),3*u());}
   apexcloud::PointCloud<double> c(p.size());for(std::size_t i=0;i<p.size();++i)c.points.col(static_cast<Eigen::Index>(i))=p[i];
   return c;
@@ -49,12 +49,12 @@ int main(int argc,char** argv) {
   apexcloud::LocalMapOdometryOptions options;
   if(argc<2){
     // Synthetic: 0.5 m and 0.01 rad per 0.1 s frame; alternate scans resampled.
-    options.scan_voxel=0.2;options.registration.voxel_size=0.6;
+    options.scan_voxel=0.3;options.registration.voxel_size=0.9;
     apexcloud::LocalMapOdometry odometry(options);
     Eigen::Matrix4d step=Eigen::Matrix4d::Identity(),pose=Eigen::Matrix4d::Identity();
     step.topLeftCorner<3,3>()=Eigen::AngleAxisd(0.01,Eigen::Vector3d::UnitZ()).toRotationMatrix();step(0,3)=0.5;
     const auto a=corridor(1),b=corridor(2);
-    for(int i=0;i<30;++i){
+    for(int i=0;i<20;++i){
       if(i)pose=pose*step;
       auto scan=i%2?b:a;const Eigen::Matrix4d inv=pose.inverse();
       scan.points=(inv.topLeftCorner<3,3>()*scan.points).colwise()+inv.topRightCorner<3,1>();

@@ -25,7 +25,9 @@ if(APEXCLOUD_SANITIZER)
   if(MSVC)
     message(FATAL_ERROR "Use Clang/GCC for this sanitizer configuration")
   endif()
-  add_compile_options(-fsanitize=${APEXCLOUD_SANITIZER} -fno-omit-frame-pointer)
+  # -O1 (as the sanitizer documentation recommends) keeps assertions and checks
+  # but makes the Eigen-heavy registration tests fast enough for CI timeouts.
+  add_compile_options(-fsanitize=${APEXCLOUD_SANITIZER} -fno-omit-frame-pointer -O1)
   add_link_options(-fsanitize=${APEXCLOUD_SANITIZER})
 endif()
 if(APEXCLOUD_BUILD_TESTS)
