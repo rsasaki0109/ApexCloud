@@ -59,7 +59,7 @@ int main(int argc,char** argv){try{
   std::vector<std::vector<apexcloud::Neighbor>> knn,rad;
   timed("knn10",[&]{knn=tree->batch_knn(q,10,threads);});
   timed("radius",[&]{rad=tree->batch_radius(q,radius,threads);});
-  Cloud down;timed("voxel",[&]{down=apexcloud::voxel_downsample(c,voxel);});
+  Cloud down;timed("voxel",[&]{down=apexcloud::voxel_downsample(c,voxel,threads);});
   apexcloud::NormalEstimation normals;timed("normals_k20",[&]{normals=apexcloud::estimate_normals(c,20,std::nullopt,threads);});
   dump(std::filesystem::path(dump_dir)/"probes.f64",q.data(),static_cast<std::size_t>(q.size()));
   std::vector<double> kd;for(const auto& row:knn)for(const auto& n:row)kd.push_back(n.squared_distance);
