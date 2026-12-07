@@ -1,3 +1,4 @@
+#include <string>
 #include <set>
 #include <apexcloud/filters/filters.hpp>
 #include <iostream>
@@ -5,8 +6,16 @@
 #include <random>
 #include <stdexcept>
 using namespace apexcloud;
-static void check(bool ok){if(!ok)throw std::runtime_error("filter check failed");}
+static void check(bool ok,int line=__builtin_LINE()){if(!ok)throw std::runtime_error("filter check failed at line "+std::to_string(line));}
 template<class F>void invalid(F f){bool yes=false;try{f();}catch(const std::invalid_argument&){yes=true;}check(yes);}
+// The documented mean: input-order sum / count clamped to the value range, or an
+// incremental mean when the sum overflows.
+inline double reference_mean(const std::vector<double>& v){
+ double sum=0,low=v[0],high=v[0];for(double x:v){sum+=x;low=std::min(low,x);high=std::max(high,x);}
+ double m=sum/static_cast<double>(v.size());
+ if(!std::isfinite(m)){m=0;std::size_t n=0;for(double x:v){++n;m=m*(1.0-1.0/static_cast<double>(n))+x/static_cast<double>(n);}}
+ return std::clamp(m,low,high);
+}
 // Independent grouping oracle: a sorted map and original input IDs.
 template<typename S> void check_voxel_reference(const PointCloud<S>& cloud,double leaf){
  std::map<std::array<std::int64_t,3>,std::vector<std::size_t>> groups;
@@ -16,16 +25,20 @@ template<typename S> void check_voxel_reference(const PointCloud<S>& cloud,doubl
   groups[key].push_back(i);
  }
  const auto actual=voxel_downsample(cloud,leaf);check(actual.size()==groups.size());
+ // Identical for any thread count.
+ for(std::size_t threads:{std::size_t(2),std::size_t(3),std::size_t(0)}){
+  const auto other=voxel_downsample(cloud,leaf,threads);check(other.points==actual.points);
+  for(const auto& [name,channel]:actual.attributes)check(other.attributes.at(name)==channel);
+ }
  std::size_t cell=0;
+ auto values=[](const auto& m,Eigen::Index row,const std::vector<std::size_t>& ids){
+  std::vector<double> v;for(auto id:ids)v.push_back(static_cast<double>(m(row,static_cast<Eigen::Index>(id))));return v;};
  for(const auto& [key,ids]:groups){
-  (void)key;Eigen::Vector3d mean=Eigen::Vector3d::Zero();std::size_t n=0;
-  for(auto id:ids){++n;mean=mean*(1.0-1.0/n)+cloud.points.col(id).template cast<double>()/static_cast<double>(n);}
-  check(actual.points.col(cell)==mean.template cast<S>());
-  for(const auto& [name,channel]:cloud.attributes){
-   Eigen::VectorXd avg=Eigen::VectorXd::Zero(channel.rows());n=0;
-   for(auto id:ids){++n;avg=avg*(1.0-1.0/n)+channel.col(id).template cast<double>()/static_cast<double>(n);}
-   check(actual.attributes.at(name).col(cell)==avg.template cast<S>());
-  }++cell;
+  (void)key;
+  for(Eigen::Index d=0;d<3;++d)check(actual.points(d,static_cast<Eigen::Index>(cell))==static_cast<S>(reference_mean(values(cloud.points,d,ids))));
+  for(const auto& [name,channel]:cloud.attributes)for(Eigen::Index r=0;r<channel.rows();++r)
+   check(actual.attributes.at(name)(r,static_cast<Eigen::Index>(cell))==static_cast<S>(reference_mean(values(channel,r,ids))));
+  ++cell;
  }
  for(const auto& [name,channel]:cloud.attributes)check(actual.attributes.at(name).rows()==channel.rows()&&actual.attributes.at(name).cols()==static_cast<Eigen::Index>(actual.size()));
 }
@@ -34,6 +47,13 @@ template<typename S> void voxel_properties(){
  cloud.attributes["five"].resize(5,cloud.size());cloud.attributes["zero"].resize(0,cloud.size());
  for(std::size_t i=0;i<cloud.size();++i){for(int d=0;d<3;++d)cloud.points(d,i)=static_cast<S>(random(rng));for(int d=0;d<5;++d)cloud.attributes["five"](d,i)=static_cast<S>(random(rng));}
  for(double leaf:{0.125,1.0,100.0})check_voxel_reference(cloud,leaf);
+ // Spreads whose key volume needs 64-bit records (1e4 / 0.1) or the signed
+ // fallback key (1e9 / 0.01 exceeds 2^64 cells).
+ for(double spread:{1e4,1e9}){
+  PointCloud<S> wide=cloud;
+  for(std::size_t i=0;i<wide.size();i+=7)wide.points.col(static_cast<Eigen::Index>(i))*=static_cast<S>(spread/15);
+  check_voxel_reference(wide,spread==1e4?0.1:0.01);
+ }
  PointCloud<S> empty;empty.attributes["five"].resize(5,0);check_voxel_reference(empty,1);
 }
 int main(){
@@ -67,6 +87,9 @@ int main(){
  invalid([&]{stride_sampling(c,0);});invalid([&]{uniform_sampling(c,0);});invalid([&]{uniform_sampling(finite,NAN);});invalid([&]{pass_through(c,3,0,1);});invalid([&]{pass_through(c,0,2,1);});
  invalid([&]{crop_box(c,Eigen::Vector3d::Ones(),Eigen::Vector3d::Zero());});
  invalid([&]{radius_outlier_removal(finite,-1,1);});invalid([&]{statistical_outlier_removal(finite,0);});invalid([&]{statistical_outlier_removal(finite,2,NAN);});
+ // A cell whose coordinate sum overflows falls back to the incremental mean.
+ {PointCloud<double> big(2);big.points<<1.5e308,1.7e308,0,0,0,0;const auto m=voxel_downsample(big,1e308);
+  check(m.size()==1&&std::isfinite(m.points(0,0))&&std::abs(m.points(0,0)/1.6e308-1)<1e-15);check_voxel_reference(big,1e308);}
  PointCloud<double> huge(1);huge.points(0,0)=1e300;bool overflow=false;try{voxel_downsample(huge,1);}catch(const std::overflow_error&){overflow=true;}check(overflow);
  PointCloud<double> empty;check(voxel_downsample(empty,1).empty());check(statistical_outlier_removal(empty,1).empty());check(farthest_point_sampling(empty,1).empty());check(radius_outlier_removal(empty,0,0).empty());
  // Cell order differs from insertion order; all attribute components must follow

@@ -50,11 +50,12 @@ struct Nano {
   }
 };
 
-struct Options {std::size_t points=1000000,queries=1000,repeats=7,build_repeats=3;double radius=.5;std::string input,scenario="all";};
+struct Options {std::size_t points=1000000,queries=1000,repeats=7,build_repeats=3;double radius=.5,probe_scale=1;std::string input,scenario="all";};
 Options parse(int argc,char** argv){
   Options o;
   for(int i=1;i<argc;++i){const std::string a=argv[i];require(i+1<argc,"missing option value");const std::string v=argv[++i];
     if(a=="--radius"){std::size_t used=0;o.radius=std::stod(v,&used);require(used==v.size()&&std::isfinite(o.radius)&&o.radius>=0,"radius must be finite and nonnegative");}
+    else if(a=="--probe-scale"){std::size_t used=0;o.probe_scale=std::stod(v,&used);require(used==v.size()&&std::isfinite(o.probe_scale)&&o.probe_scale>=0,"probe scale must be finite and nonnegative");}
     else if(a=="--input")o.input=v;else if(a=="--scenario")o.scenario=v;
     else{require(!v.empty()&&v.find_first_not_of("0123456789")==std::string::npos,"expected positive integer");const auto n=std::stoull(v);
       if(a=="--points")o.points=n;else if(a=="--queries")o.queries=n;else if(a=="--repeats")o.repeats=n;else if(a=="--build-repeats")o.build_repeats=n;
@@ -72,9 +73,12 @@ Cloud generate(std::size_t n,const std::string& shape){
   }
   return c;
 }
-Queries probes(const Cloud& c,std::size_t n){
+// Three of every four probes are offset by (0.013, 0.027, 0.039) * scale (about
+// 4.9 cm at scale 1, sized for LiDAR scans); --probe-scale adapts them to
+// object-scale clouds or moves them further off the surface.
+Queries probes(const Cloud& c,std::size_t n,double scale){
   Queries q;q.reserve(n);std::mt19937_64 rng(7701);std::uniform_int_distribution<std::size_t> choose(0,c.size()-1);
-  for(std::size_t i=0;i<n;++i){Eigen::Vector3d p=c.points.col(choose(rng));if(i%4!=0)p+=Eigen::Vector3d(.013,.027,.039);q.push_back(p);}
+  for(std::size_t i=0;i<n;++i){Eigen::Vector3d p=c.points.col(choose(rng));if(i%4!=0)p+=scale*Eigen::Vector3d(.013,.027,.039);q.push_back(p);}
   return q;
 }
 double metric(const Matrix& m,std::size_t i,const Eigen::Vector3d& q){
@@ -151,11 +155,11 @@ void compare(const std::string& ds,const Cloud& c,std::size_t queries,const std:
 }
 void run(const std::string& ds,const Cloud& c,const Options& o){
   require(c.size()<std::numeric_limits<std::uint32_t>::max(),"nanoflann adapter uses 32-bit indices");
-  const auto q=probes(c,o.queries);const Matrix& m=c.points;
+  const auto q=probes(c,o.queries,o.probe_scale);const Matrix& m=c.points;
   apexcloud::KDTree<double> apex(c),mid(c,16,1,apexcloud::KDTreeSplitRule::midpoint);Nano nano10(m,10,false),nano16(m,16,false);
   const std::size_t oracle_count=c.size()*q.size()<=4000000000ULL?q.size():std::min<std::size_t>(q.size(),64);
   validate(c,q,apex,nano10,o.radius,oracle_count);validate(c,q,apex,nano16,o.radius,0);validate(c,q,mid,nano16,o.radius,0);
-  std::cerr<<ds<<": validated "<<q.size()<<" queries, exhaustive oracle for "<<oracle_count<<'\n';
+  std::cerr<<ds<<": validated "<<q.size()<<" queries (probe scale "<<o.probe_scale<<"), exhaustive oracle for "<<oracle_count<<'\n';
   // Construction includes allocation (and, for snapshots, the coordinate copy)
   // but excludes destruction: the previous object is released before timing.
   struct Build {std::string name;std::size_t leaf;std::function<std::uint64_t()> make;std::function<void()> release;};

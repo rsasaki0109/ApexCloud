@@ -11,6 +11,14 @@
 #include <vector>
 
 namespace apexcloud {
+// Robust kernels for iteratively reweighted Gauss-Newton. Each correspondence's
+// contribution is scaled by w(e), where e is its residual norm (Euclidean
+// point-to-plane distance, or the Mahalanobis norm for GICP/VGICP):
+//   huber:  w = 1 for e <= c, else c / e;
+//   cauchy: w = 1 / (1 + (e / c)^2).
+// `none` leaves the least-squares problem unchanged.
+enum class RobustKernel {none,huber,cauchy};
+
 struct GICPOptions {
   std::size_t max_iterations=64;
   double max_correspondence_distance=1.0;
@@ -24,6 +32,8 @@ struct GICPOptions {
   double rotation_tolerance=1e-7;
   // Threads for covariance estimation and linearisation; results do not depend on it.
   std::size_t threads=1;
+  RobustKernel robust_kernel=RobustKernel::none;
+  double robust_scale=1.0;  // kernel width c, in residual units
 };
 
 namespace detail {
@@ -56,63 +66,45 @@ std::vector<Eigen::Matrix3d> gicp_covariances(const PointCloud<S>& cloud,const K
 inline Eigen::Matrix3d skew(const Eigen::Vector3d& v) {
   Eigen::Matrix3d m;m<<0,-v.z(),v.y(),v.z(),0,-v.x(),-v.y(),v.x(),0;return m;
 }
+inline void validate_robust(RobustKernel kernel,double scale) {
+  if(kernel!=RobustKernel::none&&kernel!=RobustKernel::huber&&kernel!=RobustKernel::cauchy)
+    throw std::invalid_argument("unknown robust kernel");
+  if(kernel!=RobustKernel::none&&!(scale>0&&std::isfinite(scale)))
+    throw std::invalid_argument("robust kernel scale must be positive and finite");
 }
-
-// Generalized-ICP (plane-to-plane, Segal et al. 2009) with Gauss-Newton steps on
-// SE(3). Correspondences are nearest target points within the maximum distance;
-// each residual q - T p is weighted by (C_q + R C_p R^T)^-1 with regularised
-// local covariances. Linearisation sums fixed chunks in a fixed order, so the
-// result is identical for any thread count. Like icp(), this is local: it needs
-// adequate initialisation. `rmse` and `fitness` describe Euclidean nearest
-// distances at the returned transform, comparable with icp().
-template<class S,class T>
-RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
- const GICPOptions& options={},const Eigen::Matrix4d& initial=Eigen::Matrix4d::Identity()) {
-  if(options.max_iterations==0||!(options.max_correspondence_distance>0)||!std::isfinite(options.max_correspondence_distance)||
-     options.covariance_neighbors<3||!(options.covariance_epsilon>0)||!(options.covariance_epsilon<=1)||
-     !std::isfinite(options.translation_tolerance)||options.translation_tolerance<0||
-     !std::isfinite(options.rotation_tolerance)||options.rotation_tolerance<0)
-    throw std::invalid_argument("invalid GICP options");
+inline double robust_weight(RobustKernel kernel,double scale,double e) {
+  switch(kernel){
+    case RobustKernel::huber:return e<=scale?1.0:scale/e;
+    case RobustKernel::cauchy:{const double u=e/scale;return 1.0/(1.0+u*u);}
+    default:return 1.0;
+  }
+}
+inline void validate_rigid(const Eigen::Matrix4d& initial,const char* message) {
   const Eigen::Matrix3d rotation=initial.topLeftCorner<3,3>();
   if(!initial.allFinite()||!initial.row(3).isApprox(Eigen::RowVector4d(0,0,0,1),1e-10)||
      !(rotation.transpose()*rotation).isApprox(Eigen::Matrix3d::Identity(),1e-8)||std::abs(rotation.determinant()-1)>1e-8)
-    throw std::invalid_argument("GICP initial transform must be rigid");
-  if(!source.points.allFinite()||!target.points.allFinite())throw std::invalid_argument("nonfinite GICP coordinates");
-  if(source.size()<options.covariance_neighbors||target.size()<options.covariance_neighbors)
-    throw std::invalid_argument("GICP needs at least covariance_neighbors points in each cloud");
-  KDTree<T> target_tree(target,16,options.threads);
-  KDTree<S> source_tree(source,16,options.threads);
-  const auto target_cov=detail::gicp_covariances(target,target_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads);
-  const auto source_cov=detail::gicp_covariances(source,source_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads);
-  const double max_sq=options.max_correspondence_distance*options.max_correspondence_distance;
-  RegistrationResult result;result.transformation=initial;
-  const std::size_t chunks=std::max<std::size_t>(1,std::min<std::size_t>(source.size(),64));
-  struct Partial {Eigen::Matrix<double,6,6> h;Eigen::Matrix<double,6,1> b;std::size_t count;};
-  std::vector<Partial> partials(chunks);
-  for(std::size_t iter=0;iter<options.max_iterations;++iter){
+    throw std::invalid_argument(message);
+}
+struct LinearSystem {Eigen::Matrix<double,6,6> h;Eigen::Matrix<double,6,1> b;std::size_t count;};
+// Gauss-Newton on SE(3) with left perturbation exp(delta) T, delta = (omega, v).
+// `linearize(i, r, t, system)` adds source point i's contribution at the current
+// rotation r and translation t, and returns whether it had a correspondence.
+// Fixed chunks summed in a fixed order make the result thread-count independent.
+// Stops on a rank-deficient or non-finite system (converged stays false).
+template<class Linearize>
+void gauss_newton(std::size_t points,std::size_t max_iterations,double rotation_tolerance,double translation_tolerance,
+                  std::size_t threads,RegistrationResult& result,Linearize&& linearize) {
+  const std::size_t chunks=std::max<std::size_t>(1,std::min<std::size_t>(points,64));
+  std::vector<LinearSystem> partials(chunks);
+  for(std::size_t iter=0;iter<max_iterations;++iter){
     const Eigen::Matrix3d r=result.transformation.topLeftCorner<3,3>();
     const Eigen::Vector3d t=result.transformation.topRightCorner<3,1>();
     parallel_for(chunks,[&](std::size_t chunk){
-      Partial p{Eigen::Matrix<double,6,6>::Zero(),Eigen::Matrix<double,6,1>::Zero(),0};
-      const auto begin=source.size()*chunk/chunks,end=source.size()*(chunk+1)/chunks;
-      for(auto i=begin;i<end;++i){
-        const Eigen::Vector3d moved=r*source.points.col(static_cast<Eigen::Index>(i)).template cast<double>()+t;
-        if(!moved.allFinite())throw std::overflow_error("GICP transformed coordinate overflow");
-        const auto match=target_tree.nearest(moved);
-        if(!match||match->squared_distance>max_sq)continue;
-        const Eigen::Vector3d q=target.points.col(static_cast<Eigen::Index>(match->index)).template cast<double>();
-        const Eigen::Matrix3d combined=target_cov[match->index]+r*source_cov[i]*r.transpose();
-        const Eigen::Matrix3d weight=combined.inverse();
-        const Eigen::Vector3d residual=q-moved;
-        // Left perturbation exp(delta) T with delta = (omega, v): d(moved) = -[moved]x omega + v.
-        Eigen::Matrix<double,3,6> jacobian;
-        jacobian.leftCols<3>()=detail::skew(moved);jacobian.rightCols<3>()=-Eigen::Matrix3d::Identity();
-        p.h.noalias()+=jacobian.transpose()*weight*jacobian;
-        p.b.noalias()+=jacobian.transpose()*weight*residual;
-        ++p.count;
-      }
+      LinearSystem p{Eigen::Matrix<double,6,6>::Zero(),Eigen::Matrix<double,6,1>::Zero(),0};
+      const auto begin=points*chunk/chunks,end=points*(chunk+1)/chunks;
+      for(auto i=begin;i<end;++i)if(linearize(i,r,t,p))++p.count;
       partials[chunk]=p;
-    },options.threads==0?0:std::min(options.threads,chunks));
+    },threads==0?0:std::min(threads,chunks));
     Eigen::Matrix<double,6,6> h=Eigen::Matrix<double,6,6>::Zero();Eigen::Matrix<double,6,1> b=Eigen::Matrix<double,6,1>::Zero();
     std::size_t count=0;
     for(const auto& p:partials){h+=p.h;b+=p.b;count+=p.count;}
@@ -128,18 +120,23 @@ RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
     step.topRightCorner<3,1>()=v;
     result.transformation=step*result.transformation;
     result.iterations=iter+1;
-    if(angle<=options.rotation_tolerance&&v.norm()<=options.translation_tolerance){result.converged=true;break;}
+    if(angle<=rotation_tolerance&&v.norm()<=translation_tolerance){result.converged=true;break;}
   }
-  // Final Euclidean nearest-neighbour metrics at the returned transform.
+}
+// Euclidean nearest-neighbour fitness and RMSE at the returned transform,
+// comparable with icp().
+template<class S,class T>
+void euclidean_metrics(const PointCloud<S>& source,const PointCloud<T>& target,const KDTree<T>& tree,
+                       double max_distance,RegistrationResult& result) {
   const Eigen::Matrix3d r=result.transformation.topLeftCorner<3,3>();
   const Eigen::Vector3d t=result.transformation.topRightCorner<3,1>();
   double scale=0,scaled_sum=0;std::size_t accepted=0;
   for(Eigen::Index i=0;i<source.points.cols();++i){
     const Eigen::Vector3d p=r*source.points.col(i).template cast<double>()+t;
-    const auto match=target_tree.nearest(p);
+    const auto match=tree.nearest(p);
     if(!match)continue;
     const double distance=(p-target.points.col(static_cast<Eigen::Index>(match->index)).template cast<double>()).stableNorm();
-    if(distance>options.max_correspondence_distance)continue;
+    if(distance>max_distance)continue;
     ++accepted;
     if(distance>scale){const double ratio=scale/distance;scaled_sum=scaled_sum*ratio*ratio+1;scale=distance;}
     else if(scale>0){const double ratio=distance/scale;scaled_sum+=ratio*ratio;}
@@ -147,6 +144,56 @@ RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
   result.correspondences=accepted;
   result.fitness=source.empty()?0:static_cast<double>(accepted)/static_cast<double>(source.size());
   result.rmse=accepted?scale*std::sqrt(scaled_sum/static_cast<double>(accepted)):std::numeric_limits<double>::infinity();
+}
+}
+
+// Generalized-ICP (plane-to-plane, Segal et al. 2009) with Gauss-Newton steps on
+// SE(3). Correspondences are nearest target points within the maximum distance;
+// each residual q - T p is weighted by (C_q + R C_p R^T)^-1 with regularised
+// local covariances, and optionally reweighted by a robust kernel of its
+// Mahalanobis norm. Linearisation sums fixed chunks in a fixed order, so the
+// result is identical for any thread count. Like icp(), this is local: it needs
+// adequate initialisation. `rmse` and `fitness` describe Euclidean nearest
+// distances at the returned transform, comparable with icp().
+template<class S,class T>
+RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
+ const GICPOptions& options={},const Eigen::Matrix4d& initial=Eigen::Matrix4d::Identity()) {
+  if(options.max_iterations==0||!(options.max_correspondence_distance>0)||!std::isfinite(options.max_correspondence_distance)||
+     options.covariance_neighbors<3||!(options.covariance_epsilon>0)||!(options.covariance_epsilon<=1)||
+     !std::isfinite(options.translation_tolerance)||options.translation_tolerance<0||
+     !std::isfinite(options.rotation_tolerance)||options.rotation_tolerance<0)
+    throw std::invalid_argument("invalid GICP options");
+  detail::validate_robust(options.robust_kernel,options.robust_scale);
+  detail::validate_rigid(initial,"GICP initial transform must be rigid");
+  if(!source.points.allFinite()||!target.points.allFinite())throw std::invalid_argument("nonfinite GICP coordinates");
+  if(source.size()<options.covariance_neighbors||target.size()<options.covariance_neighbors)
+    throw std::invalid_argument("GICP needs at least covariance_neighbors points in each cloud");
+  KDTree<T> target_tree(target,16,options.threads);
+  KDTree<S> source_tree(source,16,options.threads);
+  const auto target_cov=detail::gicp_covariances(target,target_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads);
+  const auto source_cov=detail::gicp_covariances(source,source_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads);
+  const double max_sq=options.max_correspondence_distance*options.max_correspondence_distance;
+  RegistrationResult result;result.transformation=initial;
+  detail::gauss_newton(source.size(),options.max_iterations,options.rotation_tolerance,options.translation_tolerance,options.threads,result,
+    [&](std::size_t i,const Eigen::Matrix3d& r,const Eigen::Vector3d& t,detail::LinearSystem& p){
+      const Eigen::Vector3d moved=r*source.points.col(static_cast<Eigen::Index>(i)).template cast<double>()+t;
+      if(!moved.allFinite())throw std::overflow_error("GICP transformed coordinate overflow");
+      const auto match=target_tree.nearest(moved);
+      if(!match||match->squared_distance>max_sq)return false;
+      const Eigen::Vector3d q=target.points.col(static_cast<Eigen::Index>(match->index)).template cast<double>();
+      const Eigen::Matrix3d combined=target_cov[match->index]+r*source_cov[i]*r.transpose();
+      Eigen::Matrix3d weight=combined.inverse();
+      const Eigen::Vector3d residual=q-moved;
+      if(options.robust_kernel!=RobustKernel::none)
+        weight*=detail::robust_weight(options.robust_kernel,options.robust_scale,std::sqrt(std::max(0.0,residual.dot(weight*residual))));
+      // Left perturbation exp(delta) T with delta = (omega, v): d(moved) = -[moved]x omega + v.
+      Eigen::Matrix<double,3,6> jacobian;
+      jacobian.leftCols<3>()=detail::skew(moved);jacobian.rightCols<3>()=-Eigen::Matrix3d::Identity();
+      p.h.noalias()+=jacobian.transpose()*weight*jacobian;
+      p.b.noalias()+=jacobian.transpose()*weight*residual;
+      return true;
+    });
+  detail::euclidean_metrics(source,target,target_tree,options.max_correspondence_distance,result);
   return result;
 }
 }

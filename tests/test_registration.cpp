@@ -1,5 +1,8 @@
 #include <apexcloud/registration/icp.hpp>
 #include <apexcloud/registration/gicp.hpp>
+#include <apexcloud/registration/point_to_plane.hpp>
+#include <apexcloud/registration/vgicp.hpp>
+#include <apexcloud/registration/odometry.hpp>
 #include <apexcloud/registration/deskew.hpp>
 #include <apexcloud/registration/global.hpp>
 #include <apexcloud/features/fpfh.hpp>
@@ -8,7 +11,8 @@
 #include <iostream>
 #include <random>
 #include <stdexcept>
-static void check(bool ok) {if(!ok)throw std::runtime_error("registration check failed");}
+#include <string>
+static void check(bool ok,int line=__builtin_LINE()) {if(!ok)throw std::runtime_error("registration check failed at line "+std::to_string(line));}
 int main() {
   apexcloud::PointCloud<double> source(100);
   std::mt19937 random(17);std::uniform_real_distribution<double>d(-3,3);
@@ -214,6 +218,180 @@ int main() {
     bad([&]{apexcloud::feature_ransac(source,sf.histograms.leftCols(5),target,tf.histograms);});
     apexcloud::FeatureRANSACOptions wrong;wrong.confidence=1.0;bad([&]{apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,wrong);});
     wrong=apexcloud::FeatureRANSACOptions{};wrong.max_correspondence_distance=0;bad([&]{apexcloud::feature_ransac(source,sf.histograms,target,tf.histograms,wrong);});
+  }
+  // Point-to-plane ICP, robust kernels and VGICP on the walls-and-cylinder scene.
+  {
+    auto scene=[](double phase){
+      std::vector<Eigen::Vector3d> pts;
+      for(int a=0;a<60;++a)for(int b=0;b<60;++b){
+        const double u=(a+phase)*0.1,v=(b+phase)*0.1;
+        pts.emplace_back(u,v,0);pts.emplace_back(u,0,v);pts.emplace_back(0,u,v);
+      }
+      for(int a=0;a<120;++a)for(int b=0;b<30;++b){
+        const double th=(a+phase)*2*3.14159265358979323846/120,z=(b+phase)*0.1;
+        pts.emplace_back(3+0.8*std::cos(th),3+0.8*std::sin(th),z);
+      }
+      apexcloud::PointCloud<double> c(pts.size());
+      for(std::size_t i=0;i<pts.size();++i)c.points.col(static_cast<Eigen::Index>(i))=pts[i];
+      return c;
+    };
+    Eigen::Matrix4d truth=Eigen::Matrix4d::Identity();
+    truth.topLeftCorner<3,3>()=Eigen::AngleAxisd(0.06,Eigen::Vector3d(0.2,-0.5,1).normalized()).toRotationMatrix();
+    truth.topRightCorner<3,1>()=Eigen::Vector3d(0.12,-0.08,0.05);
+    const Eigen::Matrix4d inverse=truth.inverse();
+    auto moved=[&](apexcloud::PointCloud<double> c){c.points=(inverse.topLeftCorner<3,3>()*c.points).colwise()+inverse.topRightCorner<3,1>();return c;};
+    auto errors=[&](const Eigen::Matrix4d& t){const Eigen::Matrix4d d=truth.inverse()*t;
+      return std::pair<double,double>{Eigen::AngleAxisd(Eigen::Matrix3d(d.topLeftCorner<3,3>())).angle(),d.topRightCorner<3,1>().norm()};};
+    auto bad=[&](auto&& f){bool threw=false;try{f();}catch(const std::invalid_argument&){threw=true;}check(threw);};
+    const auto target=scene(0.0),same=moved(scene(0.0)),resampled=moved(scene(0.5));
+    // Kernel weights (analytical values).
+    using K=apexcloud::RobustKernel;
+    check(apexcloud::detail::robust_weight(K::huber,0.1,0.05)==1&&apexcloud::detail::robust_weight(K::huber,0.1,0.1)==1&&
+          std::abs(apexcloud::detail::robust_weight(K::huber,0.1,0.4)-0.25)<1e-15&&
+          std::abs(apexcloud::detail::robust_weight(K::cauchy,0.1,0.1)-0.5)<1e-15&&apexcloud::detail::robust_weight(K::none,0.1,9)==1);
+    // Point-to-plane, exact correspondences: the true pose is a zero-residual
+    // minimum, reached to rounding; a Huber kernel changes nothing there.
+    apexcloud::PointToPlaneOptions po;po.max_correspondence_distance=0.5;
+    const auto exact=apexcloud::point_to_plane_icp(same,target,po);
+    check(exact.converged&&errors(exact.transformation).first<1e-9&&errors(exact.transformation).second<1e-9&&exact.rmse<1e-8);
+    auto huber=po;huber.robust_kernel=K::huber;huber.robust_scale=0.05;
+    const auto exact_huber=apexcloud::point_to_plane_icp(same,target,huber);
+    check(exact_huber.converged&&errors(exact_huber.transformation).second<1e-9);
+    // Resampled surfaces: the same accuracy bound as GICP; thread-count equality;
+    // precomputed normals give the identical result.
+    const auto p2l=apexcloud::point_to_plane_icp(resampled,target,po);
+    check(p2l.converged&&errors(p2l.transformation).first<2e-3&&errors(p2l.transformation).second<5e-3&&p2l.fitness>0.95);
+    const auto normals=apexcloud::estimate_normals(target,20).normals;
+    check(apexcloud::point_to_plane_icp(resampled,target,normals,po).transformation==p2l.transformation);
+    for(std::size_t threads:{std::size_t(3),std::size_t(0)}){auto t=po;t.threads=threads;
+      const auto other=apexcloud::point_to_plane_icp(resampled,target,t);check(other.iterations==p2l.iterations&&other.transformation==p2l.transformation);}
+    // Zero tolerances run exactly max_iterations.
+    auto fixed=po;fixed.translation_tolerance=fixed.rotation_tolerance=0;fixed.max_iterations=7;
+    check(apexcloud::point_to_plane_icp(resampled,target,fixed).iterations==7);
+    // One plane constrains only z, roll and pitch: rank-deficient, so no step.
+    apexcloud::PointCloud<double> plane(400);
+    for(int i=0;i<400;++i)plane.points.col(i)<<(i%20)*0.1,(i/20)*0.1,0;
+    const auto flat=apexcloud::point_to_plane_icp(plane,plane,po);
+    check(!flat.converged&&flat.iterations==0&&flat.transformation.isIdentity());
+    // NaN normals give no correspondences.
+    Eigen::Matrix<double,3,Eigen::Dynamic> nan_normals=Eigen::Matrix<double,3,Eigen::Dynamic>::Constant(3,target.points.cols(),std::numeric_limits<double>::quiet_NaN());
+    const auto none=apexcloud::point_to_plane_icp(resampled,target,nan_normals,po);
+    check(!none.converged&&none.iterations==0);
+    bad([&]{apexcloud::point_to_plane_icp(resampled,target,normals.leftCols(10),po);});
+    auto scaled=normals;scaled.col(0)*=2;bad([&]{apexcloud::point_to_plane_icp(resampled,target,scaled,po);});
+    auto partial=normals;partial(1,0)=std::numeric_limits<double>::quiet_NaN();bad([&]{apexcloud::point_to_plane_icp(resampled,target,partial,po);});
+    auto zero_scale=huber;zero_scale.robust_scale=0;bad([&]{apexcloud::point_to_plane_icp(resampled,target,zero_scale);});
+    auto bad_kernel=po;bad_kernel.robust_kernel=static_cast<K>(7);bad([&]{apexcloud::point_to_plane_icp(resampled,target,bad_kernel);});
+    // Outliers: 30% of the floor points lifted 0.25 m (all within the
+    // correspondence distance). Least squares is pulled towards them; the
+    // Huber and Cauchy kernels down-weight them and stay close to the truth.
+    auto lifted=scene(0.5);
+    for(Eigen::Index i=0;i<lifted.points.cols();i+=3)if(i%10<3)lifted.points(2,i)+=0.25;
+    lifted=moved(lifted);
+    const double plain_error=errors(apexcloud::point_to_plane_icp(lifted,target,po).transformation).second;
+    const double huber_error=errors(apexcloud::point_to_plane_icp(lifted,target,huber).transformation).second;
+    auto cauchy=po;cauchy.robust_kernel=K::cauchy;cauchy.robust_scale=0.05;
+    const double cauchy_error=errors(apexcloud::point_to_plane_icp(lifted,target,cauchy).transformation).second;
+    std::cout<<"outlier translation error: plain "<<plain_error<<" huber "<<huber_error<<" cauchy "<<cauchy_error<<'\n';
+    check(plain_error>0.02&&huber_error<plain_error/2&&cauchy_error<plain_error/4);
+    apexcloud::GICPOptions go;go.max_correspondence_distance=0.5;
+    const double gicp_plain=errors(apexcloud::gicp(lifted,target,go).transformation).second;
+    auto gicp_huber=go;gicp_huber.robust_kernel=K::huber;gicp_huber.robust_scale=1.0;
+    const double gicp_robust=errors(apexcloud::gicp(lifted,target,gicp_huber).transformation).second;
+    std::cout<<"GICP outlier translation error: plain "<<gicp_plain<<" huber "<<gicp_robust<<'\n';
+    check(gicp_robust<gicp_plain/2);
+    auto gicp_bad=gicp_huber;gicp_bad.robust_scale=std::numeric_limits<double>::infinity();bad([&]{apexcloud::gicp(lifted,target,gicp_bad);});
+
+    // Gaussian voxel map: per-voxel means and mean covariances, negative
+    // coordinates, first-appearance order, out-of-range lookups.
+    {
+      apexcloud::PointCloud<double> c(4);c.points<<0.2,0.6,-0.1,1e300, 0.2,0.4,-0.1,0, 0.1,0.3,-0.9,0;
+      std::vector<Eigen::Matrix3d> cov{Eigen::Matrix3d::Identity(),3*Eigen::Matrix3d::Identity(),Eigen::Matrix3d::Zero(),Eigen::Matrix3d::Zero()};
+      bool overflow=false;try{apexcloud::GaussianVoxelMap m(c,cov,1.0);}catch(const std::overflow_error&){overflow=true;}check(overflow);
+      c.points.col(3)<<-0.5,-0.3,-0.1;  // same voxel (-1,-1,-1) as point 2
+      const apexcloud::GaussianVoxelMap map(c,cov,1.0);
+      check(map.size()==2);
+      const auto* v0=map.find(Eigen::Vector3d(0.9,0.9,0.9));const auto* v1=map.find(Eigen::Vector3d(-0.01,-1e-9,-0.5));
+      check(v0==&map.voxels()[0]&&v1==&map.voxels()[1]&&v0->points==2&&v1->points==2);
+      check((v0->mean-Eigen::Vector3d(0.4,0.3,0.2)).norm()<1e-15&&(v0->covariance-2*Eigen::Matrix3d::Identity()).norm()==0);
+      check((v1->mean-Eigen::Vector3d(-0.3,-0.2,-0.5)).norm()<1e-15&&v1->covariance.isZero());
+      check(!map.find(Eigen::Vector3d(1.5,0,0))&&!map.find(Eigen::Vector3d(1e300,0,0))&&!map.find(Eigen::Vector3d(-1e300,0,0)));
+      // Neighbour search: (1.5,0,0) has voxel 0 as -x face neighbour; voxel
+      // (-1,-1,-1) is a corner neighbour of (0,0,0), found only with 27.
+      check(map.nearest(Eigen::Vector3d(1.5,0,0),1)==nullptr&&map.nearest(Eigen::Vector3d(1.5,0,0),7)==v0);
+      check(map.nearest(Eigen::Vector3d(0.9,0.9,0.9),1)==v0&&map.nearest(Eigen::Vector3d(0.01,0.01,0.01),7)==v0);
+      check(map.nearest(Eigen::Vector3d(-1.5,0.5,0.5),7)==nullptr&&map.nearest(Eigen::Vector3d(-1.5,0.5,0.5),27)==v1);
+      // In empty voxel (0,-1,-1): voxel 1 is its -x face neighbour, voxel 0 an
+      // edge neighbour whose mean is closer (squared 0.3075 against 0.3475).
+      check(map.nearest(Eigen::Vector3d(0.05,-0.05,-0.05),7)==v1&&map.nearest(Eigen::Vector3d(0.05,-0.05,-0.05),27)==v0);
+      check(!map.nearest(Eigen::Vector3d(1e300,0,0),27));
+      bad([&]{(void)map.nearest(Eigen::Vector3d::Zero(),3);});
+      bad([&]{apexcloud::GaussianVoxelMap m(c,{cov[0]},1.0);});
+      bad([&]{apexcloud::GaussianVoxelMap m(c,cov,0.0);});
+    }
+    // VGICP: recovers the motion of the resampled scene; thread-count equality;
+    // the prebuilt-map overload gives the same pose. The walls lie on voxel
+    // faces here, which the default 7-voxel search handles.
+    apexcloud::VGICPOptions vo;vo.voxel_size=0.5;vo.max_correspondence_distance=1.0;
+    const auto vg=apexcloud::vgicp(resampled,target,vo);
+    std::cout<<"VGICP error: "<<errors(vg.transformation).first<<" rad, "<<errors(vg.transformation).second<<" m, "<<vg.iterations<<" iterations\n";
+    check(vg.converged&&errors(vg.transformation).first<2e-3&&errors(vg.transformation).second<5e-3&&vg.fitness>0.95);
+    for(std::size_t threads:{std::size_t(2),std::size_t(0)}){auto t=vo;t.threads=threads;
+      const auto other=apexcloud::vgicp(resampled,target,t);check(other.iterations==vg.iterations&&other.transformation==vg.transformation);}
+    for(int neighbors:{1,27}){
+      // Off the voxel faces, the single-voxel and 27-voxel searches agree with the truth too.
+      const Eigen::Vector3d shift(0.13,0.21,0.17);
+      auto shifted_target=target;shifted_target.points.colwise()+=shift;
+      auto shifted_source=resampled;shifted_source.points.colwise()+=truth.topLeftCorner<3,3>().transpose()*shift;
+      auto o=vo;o.neighbor_voxels=neighbors;
+      const auto r=apexcloud::vgicp(shifted_source,shifted_target,o);
+      check(r.converged&&errors(r.transformation).first<2e-3&&errors(r.transformation).second<5e-3);
+    }
+    {
+      const apexcloud::KDTree<double> tree(target);
+      const apexcloud::GaussianVoxelMap map(target,apexcloud::detail::gicp_covariances(target,tree,20,1e-3,1),0.5);
+      const auto prebuilt=apexcloud::vgicp(resampled,map,vo);
+      check(prebuilt.transformation==vg.transformation&&prebuilt.iterations==vg.iterations&&prebuilt.correspondences>0&&prebuilt.rmse<0.5);
+      auto other_size=vo;other_size.voxel_size=0.25;bad([&]{apexcloud::vgicp(resampled,map,other_size);});
+    }
+    // Local-map odometry: a sensor moving 0.3 m and 0.02 rad per 0.1 s frame
+    // through the static scene (alternate frames resampled) is tracked to a
+    // small fraction of the 2.7 m path; keyframes follow the thresholds and the
+    // map keeps at most `keyframes` of them.
+    {
+      apexcloud::LocalMapOdometryOptions oo;oo.scan_voxel=0.1;oo.keyframes=3;oo.keyframe_translation=0.5;
+      oo.registration.voxel_size=0.5;oo.registration.max_correspondence_distance=1.0;
+      Eigen::Matrix4d step=Eigen::Matrix4d::Identity();
+      step.topLeftCorner<3,3>()=Eigen::AngleAxisd(0.02,Eigen::Vector3d::UnitZ()).toRotationMatrix();step.topRightCorner<3,1>()<<0.3,0.05,0;
+      auto frame=[&](int i,const Eigen::Matrix4d& pose){auto c=scene(i%2?0.5:0.0);const Eigen::Matrix4d inv=pose.inverse();
+        c.points=(inv.topLeftCorner<3,3>()*c.points).colwise()+inv.topRightCorner<3,1>();return c;};
+      apexcloud::LocalMapOdometry odometry(oo),zero_times(oo);
+      Eigen::Matrix4d pose=Eigen::Matrix4d::Identity();std::size_t keyframes=0;
+      for(int i=0;i<10;++i){
+        if(i)pose=pose*step;
+        const auto scan=frame(i,pose);
+        const auto out=odometry.add(scan,0.1*i);
+        const auto same=zero_times.add(scan,0.1*i,Eigen::VectorXd::Zero(static_cast<Eigen::Index>(scan.size())));
+        check(same.pose==out.pose);  // zero point times: deskewing is the identity
+        check(i==0?out.keyframe&&out.pose.isIdentity():out.registration.converged&&(pose.inverse()*out.pose).topRightCorner<3,1>().norm()<2e-3);
+        keyframes+=out.keyframe;
+      }
+      const Eigen::Matrix4d d=pose.inverse()*odometry.pose();
+      const double rot=Eigen::AngleAxisd(Eigen::Matrix3d(d.topLeftCorner<3,3>())).angle(),off=d.topRightCorner<3,1>().norm();
+      std::cout<<"odometry final error: "<<rot<<" rad, "<<off<<" m, keyframes "<<keyframes<<'\n';
+      check(rot<2e-3&&off<1e-2);
+      check(keyframes>=5&&keyframes<=6&&odometry.keyframes()==3);  // a keyframe every second frame (0.6 m >= 0.5 m)
+      bad([&]{odometry.add(frame(0,pose),0.5);});  // stamp not increasing
+      bad([&]{odometry.add(frame(0,pose),2.0,Eigen::VectorXd::Zero(3));});
+      auto wrong=oo;wrong.keyframes=0;bad([&]{apexcloud::LocalMapOdometry o(wrong);});
+      wrong=oo;wrong.registration.voxel_size=-1;bad([&]{apexcloud::LocalMapOdometry o(wrong);});
+    }
+    auto far_source=resampled;far_source.points.row(0).array()+=100;
+    const auto far=apexcloud::vgicp(far_source,target,vo);check(!far.converged&&far.iterations==0&&far.fitness==0);
+    auto vbad=vo;vbad.voxel_size=0;bad([&]{apexcloud::vgicp(resampled,target,vbad);});
+    vbad=vo;vbad.covariance_neighbors=2;bad([&]{apexcloud::vgicp(resampled,target,vbad);});
+    vbad=vo;vbad.robust_kernel=K::cauchy;vbad.robust_scale=-1;bad([&]{apexcloud::vgicp(resampled,target,vbad);});
+    vbad=vo;vbad.neighbor_voxels=9;bad([&]{apexcloud::vgicp(resampled,target,vbad);});
   }
   std::cout<<"registration passed\n";
 }

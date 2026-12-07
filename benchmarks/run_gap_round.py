@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Before/after evidence for the threaded-build, GICP and Aeva kNN follow-ups.
+"""Before/after evidence for KD-tree, GICP and nanoflann follow-ups.
 
 Builds each harness twice from the same source file with the same compiler
 command: once against the baseline headers (a git worktree of --baseline) and
@@ -77,6 +77,13 @@ def main():
         for label, seq in json.loads((real / 'pairs.json').read_text())['sequences'].items():
             jobs.append((f'real_nanoflann_{label}', 'nanoflann', ['--input', real / seq['target_ply'], '--queries', '10000',
                                                                  '--repeats', '5', '--radius', '0.5']))
+    stanford = work / 'datasets/stanford/out/dragon.ply'
+    if stanford.exists():
+        # Object-scale real scan (fetch_stanford.py): probes on/near the surface
+        # (scale 0.004, about 0.2 mm), 4.9 mm, 14.8 mm and 49 mm off it.
+        for scale in ('0.004', '0.1', '0.3', '1'):
+            jobs.append((f'dragon_nanoflann_p{scale}', 'nanoflann', ['--input', stanford, '--queries', '10000', '--repeats', '5',
+                                                                    '--radius', '0.002', '--probe-scale', scale]))
     if args.only:
         jobs = [j for j in jobs if any(j[0].startswith(p) for p in args.only)]
     rel = lambda p: str(p.relative_to(work.parent)) if isinstance(p, Path) and p.is_relative_to(work.parent) else str(p)
@@ -95,7 +102,7 @@ def main():
         'host': 'shared cloud VM (4 vCPUs); no affinity; dynamic frequency; jobs sequential; '
                 'baseline/candidate alternate within each round; each harness has its own warmup',
         'rounds': args.rounds,
-        'fixture_sha256': {s: sha256(p) for s, p in scans.items()},
+        'fixture_sha256': {**{s: sha256(p) for s, p in scans.items()}, **({'dragon': sha256(stanford)} if stanford.exists() else {})},
         'binary_sha256': {f'{n}_{v}': sha256(b) for (n, v), b in binaries.items()},
         'jobs': [[name, harness, [rel(a) if isinstance(a, Path) else a for a in argv]] for name, harness, argv in jobs],
         'exit_codes': {},

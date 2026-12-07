@@ -139,6 +139,61 @@ template <typename Scalar = float> class KDTree {
   // bound every point's delta, so cells inherit them until a split replaces
   // that axis (a split inside the box is never closer to q than the box).
   Eigen::Vector3d lower_=Eigen::Vector3d::Zero(),upper_=Eigen::Vector3d::Zero();
+  // Tight point bounding boxes {lower[3], upper[3]} of large nodes and their
+  // children (other entries unused). At a node with at least kBoxNodeMin points
+  // whose box does not contain the query, the search orders and prunes the two
+  // children by the distance to their boxes instead of the split plane: around
+  // thin surfaces a split cell is much larger than its points, and a query far
+  // off the surface could not discard it.
+  static constexpr std::size_t kBoxNodeMin=512,kBoxFillMin=256;
+  std::vector<std::array<double,6>> boxes_;
+  void fill_boxes(std::ptrdiff_t id) {
+    const auto& n=nodes_[static_cast<std::size_t>(id)];auto& b=boxes_[static_cast<std::size_t>(id)];
+    if(n.axis<0||n.last-n.first<kBoxFillMin){
+      for(int d=0;d<3;++d){b[d]=points_(d,static_cast<Eigen::Index>(n.first));b[3+d]=b[d];}
+      for(auto pos=n.first+1;pos<n.last;++pos)for(int d=0;d<3;++d){
+        const double v=points_(d,static_cast<Eigen::Index>(pos));b[d]=std::min(b[d],v);b[3+d]=std::max(b[3+d],v);
+      }
+      // Children of a node at the fill threshold are filled too: a node of at
+      // least kBoxNodeMin points has children that the search reads.
+      if(n.axis>=0&&n.last-n.first>=kBoxNodeMin){fill_boxes(id+1);fill_boxes(n.right);}
+      return;
+    }
+    fill_boxes(id+1);fill_boxes(n.right);
+    const auto& l=boxes_[static_cast<std::size_t>(id+1)];const auto& r=boxes_[static_cast<std::size_t>(n.right)];
+    for(int d=0;d<3;++d){b[d]=std::min(l[d],r[d]);b[3+d]=std::max(l[3+d],r[3+d]);}
+  }
+  // Children of a box node, closer box first, with each child's per-axis offsets
+  // fl(q - face) to its box. Faces are point coordinates, so the same argument as
+  // for split planes holds: |offset| <= |fl(q - p)| for every point p inside.
+  struct BoxChildren {std::ptrdiff_t first,second;double first_offset[3],second_offset[3],first_bound,second_bound;};
+  bool box_children(const Node& n,std::ptrdiff_t id,const Eigen::Vector3d& q,BoxChildren& out) const {
+    if(n.last-n.first<kBoxNodeMin)return false;
+    // A query inside the node's own box (the usual case near the surface) is
+    // served as well by the cheaper split-plane order and bounds.
+    const auto& own=boxes_[static_cast<std::size_t>(id)];
+    if(q[0]>=own[0]&&q[0]<=own[3]&&q[1]>=own[1]&&q[1]<=own[4]&&q[2]>=own[2]&&q[2]<=own[5])return false;
+    auto fill=[&](std::ptrdiff_t child,double* offset){
+      const auto& b=boxes_[static_cast<std::size_t>(child)];
+      for(int d=0;d<3;++d)offset[d]=q[d]<b[d]?q[d]-b[d]:(q[d]>b[3+d]?q[d]-b[3+d]:0.0);
+      return offset[0]*offset[0]+offset[1]*offset[1]+offset[2]*offset[2];
+    };
+    out.first=id+1;out.second=n.right;
+    out.first_bound=fill(out.first,out.first_offset);out.second_bound=fill(out.second,out.second_offset);
+    if(out.second_bound<out.first_bound){
+      std::swap(out.first,out.second);std::swap(out.first_bound,out.second_bound);
+      for(int d=0;d<3;++d)std::swap(out.first_offset[d],out.second_offset[d]);
+    }
+    return true;
+  }
+  // Box bounds share the split-plane bounds' range and shrink; outside the range
+  // (tiny, huge or overflowed) the child is always visited.
+  static bool box_may_contain_plain(double bound,double worst) {
+    return !(bound>=kMinBound&&bound<=kMaxBound)||bound*kBoundShrink<=worst;
+  }
+  static bool box_may_contain(double bound,const detail::ScaledSquaredDistance& limit) {
+    return !(bound>=kMinBound&&bound<=kMaxBound)||detail::ScaledSquaredDistance{bound*kBoundShrink,0}<=limit;
+  }
   // Lattice coordinates: zero, or magnitude in [2^-459, 2^500]. Such values are
   // multiples of 2^-511, so a nonzero difference of two of them is at least
   // 2^-511 (also after rounding) and at most 2^501; every squared distance
@@ -255,6 +310,7 @@ template <typename Scalar = float> class KDTree {
   // spliced afterwards; record ranges are disjoint and each range is processed
   // exactly as in a serial build, so the tree is identical for any thread count.
   static constexpr std::size_t kParallelBuildMin=32768;
+  static constexpr std::size_t kSampleMedianMin=1024,kSampleMedianCount=1023;
   std::ptrdiff_t build(BuildRecord* records,std::size_t first,std::size_t last,const double* box,
                        std::vector<Node>& nodes,bool root,unsigned spawn_depth) {
     if(first==last)return -1;
@@ -293,6 +349,22 @@ template <typename Scalar = float> class KDTree {
         // Bound the depth (~64 ln n) on pathological spacings: a side with less
         // than 1/64 of the points takes the median split instead.
         if(std::min(boundary-first,last-boundary)<(last-first)/64)boundary=first;
+      }
+    }
+    if((boundary==first||boundary==last)&&last-first>=kSampleMedianMin){
+      // Large ranges split at the median of a fixed, evenly spaced sample: one
+      // partition instead of a full selection. The halves stay within a few
+      // percent of equal; a pivot that leaves either side with less than a
+      // quarter of the points (heavy ties) falls back to the exact median below.
+      std::array<double,kSampleMedianCount> sample;const auto count=last-first;
+      const std::size_t taken=std::min(kSampleMedianCount,(count/8)|1);
+      for(std::size_t i=0;i<taken;++i)sample[i]=records[first+(2*i+1)*count/(2*taken)].p[axis];
+      std::nth_element(sample.begin(),sample.begin()+taken/2,sample.begin()+taken);
+      const double pivot=sample[taken/2];
+      const auto cut=block_partition(records,first,last,[axis,pivot](const BuildRecord& r){return r.p[axis]<pivot;},workers);
+      if(cut-first>=count/4&&last-cut>=count/4){
+        boundary=cut;split=pivot;
+        if(boundary-first>leaf_size_){parallel_box(records,first,boundary,left_box,workers);left_hint=left_box;}
       }
     }
     if(boundary==first||boundary==last){
@@ -478,6 +550,13 @@ template <typename Scalar = float> class KDTree {
       }
       return true;
     }
+    if(BoxChildren b;box_children(n,id,q,b)){
+      if((set.size()<k||box_may_contain_plain(b.first_bound,set.back().squared_distance))&&
+         !search_knn_plain<Set,Checked>(b.first,q,k,set,b.first_offset)&&Checked)return false;
+      if(set.size()<k||box_may_contain_plain(b.second_bound,set.back().squared_distance))
+        return search_knn_plain<Set,Checked>(b.second,q,k,set,b.second_offset)||!Checked;
+      return true;
+    }
     const bool left_first=q[n.axis]<=n.split;
     const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
     if(!search_knn_plain<Set,Checked>(near,q,k,set,offset)&&Checked)return false;
@@ -515,6 +594,11 @@ template <typename Scalar = float> class KDTree {
       }
       return;
     }
+    if(BoxChildren b;box_children(n,id,q,b)){
+      if(set.size()<k||box_may_contain(b.first_bound,worst<Set>(set).squared_distance))search_knn<Set>(b.first,q,k,set,b.first_offset);
+      if(set.size()<k||box_may_contain(b.second_bound,worst<Set>(set).squared_distance))search_knn<Set>(b.second,q,k,set,b.second_offset);
+      return;
+    }
     const bool left_first=q[n.axis]<=n.split;
     const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
     search_knn<Set>(near,q,k,set,offset);
@@ -542,6 +626,11 @@ template <typename Scalar = float> class KDTree {
         const Candidate candidate{order_[pos],stored_distance(pos,q,plain)};
         if(detail::scaled_neighbor_less(candidate,best)){best=candidate;limit=plain_limit(best.squared_distance);}
       }
+      return;
+    }
+    if(BoxChildren b;box_children(n,id,q,b)){
+      if(box_may_contain(b.first_bound,best.squared_distance))search_nearest(b.first,q,best,b.first_offset);
+      if(box_may_contain(b.second_bound,best.squared_distance))search_nearest(b.second,q,best,b.second_offset);
       return;
     }
     const bool left_first=q[n.axis]<=n.split;
@@ -578,6 +667,12 @@ template <typename Scalar = float> class KDTree {
         const Neighbor candidate{order_[pos],plain};
         if(plain_less(candidate,best)){best=candidate;limit=plain*slack;}
       }
+      return true;
+    }
+    if(BoxChildren b;box_children(n,id,q,b)){
+      // best starts as +inf (see nearest()), which every bound passes.
+      if(box_may_contain_plain(b.first_bound,best.squared_distance)&&!search_nearest_plain<Checked>(b.first,q,best,b.first_offset)&&Checked)return false;
+      if(box_may_contain_plain(b.second_bound,best.squared_distance))return search_nearest_plain<Checked>(b.second,q,best,b.second_offset)||!Checked;
       return true;
     }
     const bool left_first=q[n.axis]<=n.split;
@@ -660,6 +755,11 @@ template <typename Scalar = float> class KDTree {
       for(auto pos=n.first;pos<n.last&&count<cap;++pos)count+=plain_squared_distance(data+3*pos,q)<=r2;
       return;
     }
+    if(BoxChildren b;box_children(n,id,q,b)){
+      if(box_may_contain_plain(b.first_bound,r2))count_radius_lattice(b.first,q,r2,cap,count,b.first_offset);
+      if(count<cap&&box_may_contain_plain(b.second_bound,r2))count_radius_lattice(b.second,q,r2,cap,count,b.second_offset);
+      return;
+    }
     const bool left_first=q[n.axis]<=n.split;
     const auto near=left_first?id+1:n.right,far=left_first?n.right:id+1;
     count_radius_lattice(near,q,r2,cap,count,offset);
@@ -686,6 +786,12 @@ template <typename Scalar = float> class KDTree {
         if(Checked&&!ordinary_point(pos,q,plain))return false;
         if(plain<=r2v)out.push_back({order_[pos],plain});
       }
+      return true;
+    }
+    if(BoxChildren b;box_children(n,id,q,b)){
+      // r2 is ordinary (exponent 0) on this path.
+      if(box_may_contain_plain(b.first_bound,r2.value)&&!search_radius_plain<Checked>(b.first,q,r2,limit,out,b.first_offset)&&Checked)return false;
+      if(box_may_contain_plain(b.second_bound,r2.value))return search_radius_plain<Checked>(b.second,q,r2,limit,out,b.second_offset)||!Checked;
       return true;
     }
     const bool left_first=q[n.axis]<=n.split;
@@ -715,6 +821,11 @@ template <typename Scalar = float> class KDTree {
         const auto d2=stored_distance(pos,q,plain);
         if(d2<=r2)out.push_back({order_[pos],d2});
       }
+      return;
+    }
+    if(BoxChildren b;box_children(n,id,q,b)){
+      if(box_may_contain(b.first_bound,r2))search_radius(b.first,q,r2,out,b.first_offset);
+      if(box_may_contain(b.second_bound,r2))search_radius(b.second,q,r2,out,b.second_offset);
       return;
     }
     const bool left_first=q[n.axis]<=n.split;
@@ -796,9 +907,15 @@ public:
         order_[pos]=records[pos].index;
       }
     },workers);
+    boxes_.resize(nodes_.size());
+    if(root_>=0)fill_boxes(root_);
   }
   std::size_t size() const noexcept {return order_.size();}
   bool empty() const noexcept {return order_.empty();}
+  // Original point indices in the tree's storage (leaf) order. Neighbouring
+  // entries are spatially close, so batches of queries at the indexed points
+  // run with better cache locality in this order than in input order.
+  const std::vector<std::size_t>& storage_order() const noexcept {return order_;}
   template<typename Derived> const std::vector<Neighbor>& knn_into(
       const Eigen::MatrixBase<Derived>& q,std::size_t k,QueryWorkspace& workspace) const {
     const auto v=query(q);

@@ -41,9 +41,12 @@ if(APEXCLOUD_BUILD_EXAMPLES)
   target_link_libraries(apexcloud_pipeline PRIVATE apexcloud::apexcloud)
   add_executable(apexcloud_registration examples/registration.cpp)
   target_link_libraries(apexcloud_registration PRIVATE apexcloud::apexcloud)
+  add_executable(apexcloud_odometry examples/odometry.cpp)
+  target_link_libraries(apexcloud_odometry PRIVATE apexcloud::apexcloud)
   if(APEXCLOUD_BUILD_TESTS)
-    # Synthetic run: recovers a known large motion or fails.
+    # Synthetic runs: recover a known large motion / trajectory or fail.
     add_test(NAME example_registration COMMAND apexcloud_registration)
+    add_test(NAME example_odometry COMMAND apexcloud_odometry)
   endif()
 endif()
 if(APEXCLOUD_BUILD_BENCHMARKS)

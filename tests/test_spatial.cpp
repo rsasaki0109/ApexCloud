@@ -478,5 +478,44 @@ int main(){
    invalid([&]{tree.radius_count(Eigen::Vector3d(0,0,0),-1.0);});
   }
  }
+ // Node-box bounds: queries far off a thin curved surface (and outside the root
+ // box) must match the oracle for nearest, kNN, radius and radius_count, at
+ // ordinary and extreme scales (where box bounds fall back to visiting).
+ {
+  std::uniform_real_distribution<double> ang(0,6.283185307179586),hgt(0,1);
+  for(int scale_exp:{0,-500,480}){
+   const double s=std::ldexp(1.0,scale_exp);PointCloud<double> shell(20000);
+   for(std::size_t i=0;i<shell.size();++i){const double a=ang(rng);shell.points.col(i)=s*Eigen::Vector3d(std::cos(a),std::sin(a)*0.5,hgt(rng)*0.3);}
+   const KDTree tree(shell,16,1),mid(shell,16,1,KDTreeSplitRule::midpoint);
+   for(int trial=0;trial<24;++trial){
+    const double far_off=trial%3==0?0.05:(trial%3==1?0.4:3.0);
+    const Eigen::Vector3d q=s*Eigen::Vector3d(0.3*std::cos(trial*0.7)+far_off*(trial%2?1:-1),0.2*std::sin(trial*1.3),0.15+far_off*0.5);
+    using Scaled=detail::ScaledSquaredDistance;std::vector<std::pair<Scaled,std::size_t>> oracle;
+    for(std::size_t i=0;i<shell.size();++i)oracle.push_back({detail::wide_squared_distance(shell.points.col(i),q),i});
+    std::sort(oracle.begin(),oracle.end(),[](const auto&x,const auto&y){return x.first<y.first||(x.first==y.first&&x.second<y.second);});
+    for(const auto* t:{&tree,&mid}){
+     const auto best=t->nearest(q);check(best->index==oracle[0].second&&best->squared_distance==double(oracle[0].first));
+     for(std::size_t k:{1,10,64,100}){
+      const auto& hits=t->knn_into(q,k,workspace);check(hits.size()==k);
+      for(std::size_t i=0;i<k;++i)check(hits[i].index==oracle[i].second&&hits[i].squared_distance==double(oracle[i].first));
+     }
+     const auto& ref=oracle[40].first;const double r=std::sqrt(ref.value)*std::ldexp(1.0,ref.exponent/2);
+     const auto r2=detail::scaled_square(r);std::size_t expected=0;for(const auto&[d2,i]:oracle)expected+=d2<=r2;
+     const auto& within=t->radius_into(q,r,workspace);check(within.size()==expected);
+     for(std::size_t i=0;i<within.size();++i)check(within[i].index==oracle[i].second);
+     check(t->radius_count(q,r)==expected&&t->radius_count(q,r,7)==std::min<std::size_t>(expected,7));
+    }
+   }
+  }
+ }
+ // storage_order is a permutation of the input indices.
+ {
+  PointCloud<double> c(5000);std::mt19937_64 g(9);std::uniform_real_distribution<double> u(-3,3);
+  for(Eigen::Index i=0;i<c.points.cols();++i)c.points.col(i)<<u(g),u(g),u(g);
+  for(auto rule:{KDTreeSplitRule::median,KDTreeSplitRule::midpoint}){
+   const KDTree<double> t(c,16,1,rule);auto o=t.storage_order();std::sort(o.begin(),o.end());
+   bool permutation=o.size()==c.size();for(std::size_t i=0;permutation&&i<o.size();++i)permutation=o[i]==i;check(permutation);
+  }
+ }
  std::cout<<"spatial tests passed\n";
 }
