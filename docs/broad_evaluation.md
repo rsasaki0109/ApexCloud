@@ -161,3 +161,45 @@ ApexCloud / nanoflann leaf 16 medians on the same run:
   1.26–1.34× nanoflann's in-place build; the midpoint rule remains the faster
   build (0.87–0.95×).
 
+On the six Boreas LiDAR scans (`run_gap_round.py --only real_nanoflann
+--rounds 1`, `docs/benchmarks/round_1234/real/`), where queries are near the
+points, the same change costs a little: ApexCloud / nanoflann leaf 16 for
+nearest went from 0.81–0.91 to 0.89–1.07 and for k10 from 0.90–1.07 to
+1.01–1.22 (k64 0.76–0.89 → 0.79–1.02, radius 0.5 m 0.45–0.75 → 0.49–0.80);
+the build ratio moved from 0.89–1.31 to 0.92–1.16. A follow-up A/B on three
+scans (current, boxes disabled, sample median disabled; 1–2 rounds) put each
+variant within 3–7% of the others, so the near-query cost is a few percent
+shared by the box test and the sampled split, at the level of run-to-run
+noise on this host. It is accepted for the 4× gain on far queries; no
+LiDAR-query speedup is claimed.
+
+## Voxel filter and normals after this round
+
+`run_basic_ops.py` at 16bb96c and at 9c564dc
+(`docs/benchmarks/round_1234/basic_{base,new}/`; ApexCloud and Open3D 0.20.0
+alternate per cloud and thread count):
+
+| Cloud | voxel 4 threads ms (/ Open3D) | normals k20 1 thread ms | normals k20 4 threads ms |
+|---|---|---|---|
+| summer | 7.9 (0.56) → 3.5 (0.25) | 479 → 461 | 143 → 120 |
+| winter | 8.7 (0.76) → 4.7 (0.47) | 591 → 542 | 189 → 166 |
+| aeva | 2.8 (0.87) → 1.9 (0.58) | 178 → 158 | 65 → 52 |
+| autumn | 9.1 (0.58) → 5.0 (0.30) | 567 → 539 | 172 → 162 |
+| night | 9.1 (0.49) → 3.9 (0.21) | 510 → 483 | 128 → 132 |
+| spring | 8.2 (0.49) → 3.7 (0.27) | 550 → 511 | 191 → 149 |
+| dragon | 18.8 (1.31) → 5.2 (0.37) | 1120 → 1029 | 380 → 261 |
+
+- The voxel filter now uses the requested threads (parallel radix sort; output
+  identical for any thread count) and is 1.5–3.6× faster with four threads.
+  Single-thread voxel times are unchanged within noise (dragon 16.0 →
+  14.6 ms; Open3D's own dragon time varied from 20.5 to 13.4 ms between the
+  two runs, so no single-thread ratio is claimed).
+- Normals (two-pass moments, closed-form eigensolver with an iterative
+  fallback) are 4–11% faster single-threaded and up to 1.5× faster with four
+  threads on the dragon (one round each).
+- Against PCL on the dragon (`features_dragon`, two runs of the current code):
+  0.93 and 0.96 of PCL's time single-threaded (previously 1.07) and 0.74 and
+  0.75 of PCL OMP with four threads; on the LiDAR scans 0.82–0.86 single-
+  threaded (`docs/benchmarks/round_1234/features/`). The two runs differed by
+  up to 10% per scan, so these ratios carry that uncertainty.
+

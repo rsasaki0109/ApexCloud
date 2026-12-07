@@ -1,0 +1,7 @@
+# points=202805; queries=10000; radius=0.5; voxel=0.5; threads=4; warmups=1; repeats=5
+library,dataset,operation,threads,median_ms,min_ms,max_ms
+apexcloud,spring,build,4,15.642009,14.289785,20.537608
+apexcloud,spring,knn10,4,5.491282,5.421083,5.612547
+apexcloud,spring,radius,4,19.892634,19.490699,23.87075
+apexcloud,spring,voxel,4,8.179054,8.015512,8.234059
+apexcloud,spring,normals_k20,4,190.797268,177.022105,223.480749

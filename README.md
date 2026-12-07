@@ -187,6 +187,7 @@ Published local data, environment and limitations:
 - [Erratum: Aeva fixture record layout](docs/aeva_layout_erratum.md)
 - [Real-sequence odometry and point features vs PCL](docs/odometry_and_features.md)
 - [Deskew and global registration (vs Open3D)](docs/deskew_and_global_registration.md)
+- [Point-to-plane ICP, robust kernels, VGICP and local-map odometry (vs small_gicp and Open3D)](docs/registration_variants.md)
 - [Open3D and Stanford object scans](docs/broad_evaluation.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)
