@@ -103,7 +103,7 @@ quarter of the dragon's size), so most probes lie well off the surface. ApexClou
 | k64 | 1.67 | 1.83 |
 | radius 2 mm | 1.02 | 0.92 |
 
-### Far queries: an open weakness
+### Far queries: the weakness before tight-box bounds
 
 These far probes expose a real gap. On the dragon, k10 time against nanoflann
 depends on how far the probes are from the surface:
@@ -131,3 +131,33 @@ point bounding box to choose the child order and as the bound, at 49 mm offset:
 radius and nearest) needs the same rounding arguments as the existing bounds.
 The box faces are point coordinates, so the existing monotone-subtraction
 argument applies. This is the next KD-tree task.
+
+### Far queries: tight-box bounds (implemented)
+
+The library now stores a tight point bounding box for every node with at least
+512 points and uses it, only when the query lies outside the node's own box, to
+order the children and as an exact lower bound on both the scaled and plain
+search paths. The median split also takes a 1023-point sample median for ranges
+of at least 1024 points (exact median when a side would hold less than a
+quarter). Measured with `run_gap_round.py --only dragon_nanoflann --rounds 2
+--baseline 16bb96c` (`docs/benchmarks/kdtree_far_queries/`; baseline and
+candidate alternate in each round, every output verified by the harness),
+ApexCloud / nanoflann leaf 16 medians on the same run:
+
+| Probe offset (`--probe-scale`) | nearest | k1 | k10 | k64 | radius 2 mm | build (1 thread) |
+|---|---|---|---|---|---|---|
+| 0.2 mm (0.004) | 1.06 → 1.15 | 1.16 → 1.30 | 1.03 → 1.15 | 0.82 → 0.84 | 0.76 → 0.76 | 1.48 → 1.32 |
+| 4.9 mm (0.1) | 1.21 → 1.20 | 1.32 → 1.25 | 1.12 → 1.12 | 0.86 → 0.80 | 0.88 → 0.90 | 1.51 → 1.34 |
+| 14.8 mm (0.3) | 1.77 → 1.20 | 1.88 → 1.26 | 1.55 → 1.16 | 1.04 → 0.89 | 1.00 → 0.90 | 1.68 → 1.28 |
+| 49 mm (1) | 4.57 → 1.21 | 5.23 → 1.26 | 3.65 → 1.04 | 1.73 → 0.82 | 0.96 → 0.76 | 1.59 → 1.26 |
+
+- At 49 mm, ApexCloud nearest fell from 211 to 49 ms and k10 from 244 to
+  70 ms; far queries are now within 4–26% of nanoflann for k ≤ 10 and faster
+  for k64 and radius.
+- Near probes (0.2 mm) became 7–12% slower relative to nanoflann for
+  nearest/k1/k10 (two rounds on a shared VM; the absolute medians moved by
+  −7% to +14%), the cost of the box test at large nodes.
+- The single-thread median build is 18–28% faster than before but still
+  1.26–1.34× nanoflann's in-place build; the midpoint rule remains the faster
+  build (0.87–0.95×).
+
