@@ -1,0 +1,7 @@
+# points=199993; queries=10000; radius=0.5; voxel=0.5; threads=4; warmups=1; repeats=5
+library,dataset,operation,threads,median_ms,min_ms,max_ms
+apexcloud,night,build,4,13.837341,10.594793,19.747485
+apexcloud,night,knn10,4,4.477658,3.872721,7.326924
+apexcloud,night,radius,4,6.605121,6.38842,7.427583
+apexcloud,night,voxel,4,3.867115,3.711304,4.189426
+apexcloud,night,normals_k20,4,132.000085,117.689489,141.881922

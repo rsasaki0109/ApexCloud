@@ -33,17 +33,32 @@ NormalEstimation estimate_normals(const PointCloud<S>& cloud, std::size_t k=20,
     Eigen::Vector3d query=cloud.points.col(static_cast<Eigen::Index>(i)).template cast<double>();
     const auto& neighbors=tree.knn_into(query,k,workspace);
     if (neighbors.size()<3) continue;
+    // Two-pass moment about the mean; a coordinate sum that overflows falls
+    // back to the incremental mean.
+    const auto n=static_cast<double>(neighbors.size());
     Eigen::Vector3d mean=Eigen::Vector3d::Zero();
-    Eigen::Matrix3d moment=Eigen::Matrix3d::Zero();
-    std::size_t n=0;
-    for (const auto& neighbor:neighbors) {
-      Eigen::Vector3d p=cloud.points.col(static_cast<Eigen::Index>(neighbor.index)).template cast<double>();
-      const Eigen::Vector3d delta=p-mean;
-      mean+=delta/static_cast<double>(++n);
-      moment.noalias()+=delta*(p-mean).transpose();
+    for (const auto& neighbor:neighbors) mean+=cloud.points.col(static_cast<Eigen::Index>(neighbor.index)).template cast<double>();
+    mean/=n;
+    if (!mean.allFinite()) {
+      mean.setZero();double count=0;
+      for (const auto& neighbor:neighbors) mean+=(cloud.points.col(static_cast<Eigen::Index>(neighbor.index)).template cast<double>()-mean)/++count;
     }
-    moment/=static_cast<double>(n);
-    Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(moment);
+    Eigen::Matrix3d moment=Eigen::Matrix3d::Zero();
+    for (const auto& neighbor:neighbors) {
+      const Eigen::Vector3d delta=cloud.points.col(static_cast<Eigen::Index>(neighbor.index)).template cast<double>()-mean;
+      moment.noalias()+=delta*delta.transpose();
+    }
+    moment/=n;
+    // Closed-form 3x3 eigensolver; its eigenvector error grows like
+    // eps * lambda_max / gap, so when the smallest eigenvalue is not separated
+    // by at least 1e-3 * lambda_max the iterative solver is used instead.
+    Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver;
+    solver.computeDirect(moment);
+    {
+      const Eigen::Vector3d e=solver.eigenvalues();
+      if (solver.info()!=Eigen::Success || !e.allFinite() || !solver.eigenvectors().allFinite() || !(e[1]-e[0]>=1e-3*std::abs(e[2])))
+        solver.compute(moment);
+    }
     if (solver.info()!=Eigen::Success || !solver.eigenvalues().allFinite()) continue;
     const Eigen::Vector3d eigen=solver.eigenvalues().cwiseMax(0);
     if (!(eigen[2]>0) || eigen[1]<=eigen[2]*1e-12) continue; // line or single point

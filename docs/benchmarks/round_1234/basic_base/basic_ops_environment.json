@@ -1,0 +1,81 @@
+{
+  "commit": "16bb96ccf063e5b2b91e52ac6014ab2663b7fe5d",
+  "worktree_dirty": false,
+  "open3d": "0.20.0",
+  "nanoflann_commit": "79c9a8ad8b80bf32add3be4529a5bda250fd276b",
+  "started_utc": "2026-12-07T03:56:38+00:00",
+  "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "flags": "-O3 -DNDEBUG -std=c++20 -pthread",
+  "os": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           52 bits physical, 57 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Xeon(R) Processor @ 2.30GHz\nCPU family:                              6\nModel:                                   207\nThread(s) per core:                      1\nCore(s) per socket:                      4\nSocket(s):                               1\nStepping:                                2\nBogoMIPS:                                4600.00\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd arat avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid cldemote movdiri movdir64b fsrm md_clear serialize tsxldtrk amx_bf16 avx512_fp16 amx_tile amx_int8 arch_capabilities\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               192 KiB (4 instances)\nL1i cache:                               128 KiB (4 instances)\nL2 cache:                                8 MiB (4 instances)\nL3 cache:                                260 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI Vulnerable\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "host": "shared cloud VM (4 vCPUs); ApexCloud and Open3D run in separate processes, alternately per cloud and thread count",
+  "fixtures": {
+    "autumn": {
+      "ply": "autumn_1606417200170288.ply",
+      "sha256": "6a71bf084a43866d1f7debc414692fa00eff8f322a78e2ccc7b2c8a07111c021"
+    },
+    "winter": {
+      "ply": "winter_1611678241231445.ply",
+      "sha256": "5fddc4ba4a825ca927d82e77f6a0e8dfa899d0ff9f2a325aa91b6804057e0e21"
+    },
+    "summer": {
+      "ply": "summer_1627411578757571.ply",
+      "sha256": "98e67369010b150ec469a13c9e44d0bab61f3872890c9aa63552c387ad2a2833"
+    },
+    "night": {
+      "ply": "night_1631664172822685.ply",
+      "sha256": "4c8e7680d2351e1c26d78d2afc67327af696aa7a5846aeaa6e11713fd7dca7ea"
+    },
+    "spring": {
+      "ply": "spring_1619726217522217.ply",
+      "sha256": "af74b520f3ea152cd3b26b0f57cbe5172547087bcb1f644a78b4a267adf0c584"
+    },
+    "aeva": {
+      "ply": "aeva_1733239599200138.ply",
+      "sha256": "259affd9e4c26ed504e5f9b97573d5e0e1eda2fd9f6c87ae07094f99c26e2502"
+    },
+    "dragon": {
+      "ply": "dragon.ply",
+      "sha256": "c33974fcf9f979c5b93fae8a1986834b1d779297c5036b3cabb3bb6b52fa000d"
+    }
+  },
+  "binary_sha256": {
+    "basic_ops_apex": "66f0862d97cc000a3507acbb3515054921f6eac204759c5f9f08791ae10f6bf2",
+    "nanoflann_compare": "00961d9e9f4734876a79bdd685f5bc0937a0f8e2dc24ad4519764685a0039257",
+    "features_compare": "00ba6c080066d1d58e6003c16ec28d8e63d13012fb966a1e165e2db2d56f6070"
+  },
+  "exit_codes": {
+    "basic_autumn_apexcloud_1t": 0,
+    "basic_autumn_open3d_1t": 0,
+    "basic_autumn_apexcloud_4t": 0,
+    "basic_autumn_open3d_4t": 0,
+    "basic_winter_apexcloud_1t": 0,
+    "basic_winter_open3d_1t": 0,
+    "basic_winter_apexcloud_4t": 0,
+    "basic_winter_open3d_4t": 0,
+    "basic_summer_apexcloud_1t": 0,
+    "basic_summer_open3d_1t": 0,
+    "basic_summer_apexcloud_4t": 0,
+    "basic_summer_open3d_4t": 0,
+    "basic_night_apexcloud_1t": 0,
+    "basic_night_open3d_1t": 0,
+    "basic_night_apexcloud_4t": 0,
+    "basic_night_open3d_4t": 0,
+    "basic_spring_apexcloud_1t": 0,
+    "basic_spring_open3d_1t": 0,
+    "basic_spring_apexcloud_4t": 0,
+    "basic_spring_open3d_4t": 0,
+    "basic_aeva_apexcloud_1t": 0,
+    "basic_aeva_open3d_1t": 0,
+    "basic_aeva_apexcloud_4t": 0,
+    "basic_aeva_open3d_4t": 0,
+    "basic_dragon_apexcloud_1t": 0,
+    "basic_dragon_open3d_1t": 0,
+    "basic_dragon_apexcloud_4t": 0,
+    "basic_dragon_open3d_4t": 0,
+    "features_dragon": 0,
+    "nanoflann_dragon": 0
+  },
+  "finished_utc": "2026-12-07T03:59:42+00:00",
+  "status": "complete"
+}

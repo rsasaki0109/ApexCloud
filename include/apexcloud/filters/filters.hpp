@@ -45,17 +45,34 @@ template<typename Derived> VoxelKey voxel_key(const Eigen::MatrixBase<Derived>&p
  }return key;
 }
 // Stable LSD radix sort of records by an unsigned key no larger than max_key.
-template<class Record> void radix_sort_by_key(std::vector<Record>& records,std::uint64_t max_key) {
-  constexpr int kDigit=11;constexpr std::size_t kBuckets=std::size_t{1}<<kDigit;
+// Digits are balanced (at most 11 bits). With threads > 1 each pass splits the
+// records into contiguous blocks that count and scatter independently; offsets
+// are ordered by (digit, block), so the result is the unique stable order for
+// any thread count.
+template<class Record> void radix_sort_by_key(std::vector<Record>& records,std::uint64_t max_key,std::size_t threads=1) {
   int bits=0;while(bits<64&&(max_key>>bits))++bits;
   if(records.size()<2||bits==0)return;
+  const int passes=(bits+10)/11,digit=(bits+passes-1)/passes;
+  const std::size_t buckets=std::size_t{1}<<digit;
+  if(threads==0)threads=std::max(1u,std::thread::hardware_concurrency());
+  const std::size_t blocks=records.size()<(std::size_t{1}<<16)?1:std::min<std::size_t>(threads,64);
   std::vector<Record> scratch(records.size());
-  std::vector<std::size_t> count(kBuckets);
-  for(int shift=0;shift<bits;shift+=kDigit){
+  std::vector<std::size_t> count(buckets*blocks);
+  const auto n=records.size();
+  for(int pass=0;pass<passes;++pass){
+    const int shift=pass*digit;
+    const auto mask=static_cast<std::uint64_t>(buckets-1);
     std::fill(count.begin(),count.end(),std::size_t{0});
-    for(const auto& r:records)++count[(r.key>>shift)&(kBuckets-1)];
-    std::size_t sum=0;for(auto& c:count){const auto n=c;c=sum;sum+=n;}
-    for(const auto& r:records)scratch[count[(r.key>>shift)&(kBuckets-1)]++]=r;
+    parallel_for(blocks,[&](std::size_t b){
+      std::size_t* c=count.data()+b*buckets;
+      for(auto i=n*b/blocks;i<n*(b+1)/blocks;++i)++c[(static_cast<std::uint64_t>(records[i].key)>>shift)&mask];
+    },blocks);
+    std::size_t sum=0;
+    for(std::size_t d=0;d<buckets;++d)for(std::size_t b=0;b<blocks;++b){auto& c=count[b*buckets+d];const auto k=c;c=sum;sum+=k;}
+    parallel_for(blocks,[&](std::size_t b){
+      std::size_t* c=count.data()+b*buckets;
+      for(auto i=n*b/blocks;i<n*(b+1)/blocks;++i)scratch[c[(static_cast<std::uint64_t>(records[i].key)>>shift)&mask]++]=records[i];
+    },blocks);
     records.swap(scratch);
   }
 }
@@ -79,73 +96,87 @@ template<typename S> PointCloud<S> remove_nonfinite(const PointCloud<S>& c){
  for(std::size_t i=0;i<c.size();++i)if(c.points.col(i).allFinite())ids.push_back(i);
  return extract_indices(c,ids);
 }
-template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double leaf){
- detail::positive_finite(leaf,"voxel size must be positive and finite");detail::require_finite_cloud(c);
- // Share the reduction across compact and wide keys, preserving both the
- // lexicographic cell order and the input accumulation order within each cell.
- // Records must already be stably sorted by key. (VoxelChannel is declared
- // here rather than inside the generic lambda, which crashes Clang 18.)
+// Mean of every occupied voxel of floor(p / leaf), cells in lexicographic
+// (x, y, z) voxel order. Coordinates and channels are averaged as sum / count,
+// clamped to the cell's value range (which contains the exact mean); a sum that
+// overflows falls back to an incremental mean. Channels are preserved. The
+// result does not depend on `threads` (0 = hardware concurrency).
+template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double leaf,std::size_t threads=1){
+ detail::positive_finite(leaf,"voxel size must be positive and finite");detail::validate_channels(c);
+ if(threads==0)threads=std::max(1u,std::thread::hardware_concurrency());
+ const std::size_t n=c.size();
+ // One pass for the finiteness check and the coordinate bounds.
+ const std::size_t chunks=std::max<std::size_t>(1,std::min<std::size_t>(n/4096,64));
+ std::vector<Eigen::Vector3d> chunk_low(chunks,Eigen::Vector3d::Constant(std::numeric_limits<double>::infinity())),chunk_high(chunks,-chunk_low[0]);
+ std::vector<char> chunk_finite(chunks,1);
+ parallel_for(chunks,[&](std::size_t k){
+  Eigen::Vector3d low=chunk_low[k],high=chunk_high[k],zero=Eigen::Vector3d::Zero();
+  for(auto i=n*k/chunks;i<n*(k+1)/chunks;++i){
+   const Eigen::Vector3d p=c.points.col(static_cast<Eigen::Index>(i)).template cast<double>();
+   zero+=p*0.0;low=low.cwiseMin(p);high=high.cwiseMax(p);  // p*0 is NaN exactly for non-finite p
+  }
+  chunk_low[k]=low;chunk_high[k]=high;chunk_finite[k]=zero==Eigen::Vector3d::Zero();
+ },std::min(threads,chunks));
+ for(auto f:chunk_finite)if(!f)throw std::invalid_argument("coordinates must be finite; use remove_nonfinite first");
  struct VoxelChannel {const Eigen::Matrix<S,Eigen::Dynamic,Eigen::Dynamic>* in;Eigen::Matrix<S,Eigen::Dynamic,Eigen::Dynamic>* out;};
- auto reduce=[&](auto& records)->PointCloud<S>{
- std::size_t cells=0;
- for(std::size_t i=0;i<records.size();++i)if(i==0||records[i].key!=records[i-1].key)++cells;
- PointCloud<S> out(cells);
- // Resolve channels once; per-cell name lookups dominated small reductions.
- std::vector<VoxelChannel> channels;Eigen::Index max_rows=0;
- for(const auto& entry:c.attributes){
-  const auto& channel=entry.second;auto& target=out.attributes[entry.first];
-  target.resize(channel.rows(),static_cast<Eigen::Index>(cells));
-  channels.push_back({&channel,&target});max_rows=std::max(max_rows,channel.rows());
- }
- Eigen::VectorXd attribute_scratch(max_rows),attribute_low(max_rows),attribute_high(max_rows),attribute_value(max_rows);
- std::size_t j=0;
- for(std::size_t begin=0;begin<records.size();++j){
-  auto end=begin+1;while(end<records.size()&&records[end].key==records[begin].key)++end;
-  Eigen::Vector3d mean=Eigen::Vector3d::Zero();
-  // Incremental mean avoids overflow in a sum of large finite coordinates. Its
-  // rounding can leave the range of the averaged values (e.g. identical points
-  // on a cell boundary), so the result is clamped to that range, which always
-  // contains the exact mean.
-  std::size_t n=0;Eigen::Vector3d low=Eigen::Vector3d::Constant(std::numeric_limits<double>::infinity()),high=-low;
-  for(auto k=begin;k<end;++k){
-   ++n;const Eigen::Vector3d p=c.points.col(records[k].index).template cast<double>();
-   mean=mean*(1.0-1.0/n)+p/static_cast<double>(n);low=low.cwiseMin(p);high=high.cwiseMax(p);
+ // Records must already be stably sorted by key: each cell is a run of equal
+ // keys, its members in input order.
+ auto reduce=[&](const auto& records)->PointCloud<S>{
+  std::vector<std::size_t> starts;
+  for(std::size_t i=0;i<records.size();++i)if(i==0||records[i].key!=records[i-1].key)starts.push_back(i);
+  const std::size_t cells=starts.size();starts.push_back(records.size());
+  PointCloud<S> out(cells);
+  std::vector<VoxelChannel> channels;
+  for(const auto& entry:c.attributes){
+   auto& target=out.attributes[entry.first];target.resize(entry.second.rows(),static_cast<Eigen::Index>(cells));
+   channels.push_back({&entry.second,&target});
   }
-  out.points.col(j)=mean.cwiseMax(low).cwiseMin(high).template cast<S>();
-  for(const auto& ch:channels){
-   const auto& channel=*ch.in;const auto rows=channel.rows();
-   if(rows==1){
-    // Same per-element expression as the vector form below.
-    double avg=0,lo=std::numeric_limits<double>::infinity(),hi=-lo;n=0;
-    for(auto k=begin;k<end;++k){
-     ++n;const double v=static_cast<double>(channel(0,static_cast<Eigen::Index>(records[k].index)));
-     avg=avg*(1.0-1.0/n)+v/static_cast<double>(n);lo=std::min(lo,v);hi=std::max(hi,v);
+  // Mean of `rows` values per member, read by value(k, row).
+  auto mean=[&](std::size_t begin,std::size_t end,Eigen::Index rows,auto&& value,auto&& store){
+   for(Eigen::Index r=0;r<rows;++r){
+    double sum=0,low=std::numeric_limits<double>::infinity(),high=-low;
+    for(auto k=begin;k<end;++k){const double v=value(k,r);sum+=v;low=std::min(low,v);high=std::max(high,v);}
+    double m=sum/static_cast<double>(end-begin);
+    if(!std::isfinite(m)){  // the sum overflowed: incremental mean of finite values
+     m=0;std::size_t count=0;
+     for(auto k=begin;k<end;++k){++count;m=m*(1.0-1.0/static_cast<double>(count))+value(k,r)/static_cast<double>(count);}
     }
-    (*ch.out)(0,static_cast<Eigen::Index>(j))=static_cast<S>(std::clamp(avg,lo,hi));
-    continue;
+    store(r,std::clamp(m,low,high));
    }
-   auto avg=attribute_scratch.head(rows);avg.setZero();n=0;
-   auto lo=attribute_low.head(rows),hi=attribute_high.head(rows),v=attribute_value.head(rows);
-   lo.setConstant(std::numeric_limits<double>::infinity());hi.setConstant(-std::numeric_limits<double>::infinity());
-   for(auto k=begin;k<end;++k){
-    ++n;v=channel.col(records[k].index).template cast<double>();
-    avg=avg*(1.0-1.0/n)+v/static_cast<double>(n);lo=lo.cwiseMin(v);hi=hi.cwiseMax(v);
+  };
+  const std::size_t parts=cells<1024?1:std::min<std::size_t>(cells/256,64);
+  parallel_for(parts,[&](std::size_t part){
+   for(auto j=cells*part/parts;j<cells*(part+1)/parts;++j){
+    const auto begin=starts[j],end=starts[j+1];
+    const auto col=static_cast<Eigen::Index>(j);
+    if(end-begin==1){
+     out.points.col(col)=c.points.col(static_cast<Eigen::Index>(records[begin].index));
+     for(const auto& ch:channels)ch.out->col(col)=ch.in->col(static_cast<Eigen::Index>(records[begin].index));
+     continue;
+    }
+    Eigen::Vector3d sum=Eigen::Vector3d::Zero(),low=Eigen::Vector3d::Constant(std::numeric_limits<double>::infinity()),high=-low;
+    for(auto k=begin;k<end;++k){
+     const Eigen::Vector3d p=c.points.col(static_cast<Eigen::Index>(records[k].index)).template cast<double>();
+     sum+=p;low=low.cwiseMin(p);high=high.cwiseMax(p);
+    }
+    const Eigen::Vector3d m=sum/static_cast<double>(end-begin);
+    if(m.allFinite())out.points.col(col)=m.cwiseMax(low).cwiseMin(high).template cast<S>();
+    else mean(begin,end,3,[&](std::size_t k,Eigen::Index r){return static_cast<double>(c.points(r,static_cast<Eigen::Index>(records[k].index)));},
+              [&](Eigen::Index r,double v){out.points(r,col)=static_cast<S>(v);});
+    for(const auto& ch:channels)
+     mean(begin,end,ch.in->rows(),[&](std::size_t k,Eigen::Index r){return static_cast<double>((*ch.in)(r,static_cast<Eigen::Index>(records[k].index)));},
+          [&](Eigen::Index r,double v){(*ch.out)(r,col)=static_cast<S>(v);});
    }
-   ch.out->col(j)=avg.cwiseMax(lo).cwiseMin(hi).template cast<S>();
-  }
-  begin=end;
- }return out;
+  },std::min(threads,parts));
+  return out;
  };
- auto stable_by_key=[](auto& records){std::stable_sort(records.begin(),records.end(),[](const auto&a,const auto&b){return a.key<b.key;});};
-
- if(c.empty()){
-  struct Record {detail::VoxelKey key;std::size_t index;};
-  std::vector<Record> records;stable_by_key(records);return reduce(records);
- }
- // Flooring is monotonic, so six extrema suffice to find the voxel bounds.
+ if(n==0){struct Record {std::uint64_t key;std::size_t index;};return reduce(std::vector<Record>{});}
+ Eigen::Vector3d low=chunk_low[0],high=chunk_high[0];
+ for(std::size_t k=1;k<chunks;++k){low=low.cwiseMin(chunk_low[k]);high=high.cwiseMax(chunk_high[k]);}
+ // Flooring is monotonic, so the bounds' keys bound every key.
  // Unsigned subtraction handles spans crossing zero without signed overflow.
- const auto lower=detail::voxel_key(c.points.rowwise().minCoeff(),leaf);
- const auto upper=detail::voxel_key(c.points.rowwise().maxCoeff(),leaf);
+ const auto lower=detail::voxel_key(low,leaf);
+ const auto upper=detail::voxel_key(high,leaf);
  std::array<std::uint64_t,3> extent{};
  std::uint64_t volume=1;
  bool compact=true;
@@ -156,26 +187,39 @@ template<typename S> PointCloud<S> voxel_downsample(const PointCloud<S>&c,double
   if(volume>std::numeric_limits<std::uint64_t>::max()/extent[d]){compact=false;break;}
   volume*=extent[d];
  }
- if(compact){
-  struct Record {std::uint64_t key;std::size_t index;};
-  std::vector<Record> records;records.reserve(c.size());
-  for(std::size_t i=0;i<c.size();++i){
-   const auto key=detail::voxel_key(c.points.col(i),leaf);
-   const auto x=static_cast<std::uint64_t>(key[0])-static_cast<std::uint64_t>(lower[0]);
-   const auto y=static_cast<std::uint64_t>(key[1])-static_cast<std::uint64_t>(lower[1]);
-   const auto z=static_cast<std::uint64_t>(key[2])-static_cast<std::uint64_t>(lower[2]);
-   // X is most significant to match std::array's lexicographic ordering.
-   records.push_back({(x*extent[1]+y)*extent[2]+z,i});
-  }
-  // Radix sort is stable, so equal keys keep input order like stable_sort.
-  detail::radix_sort_by_key(records,volume-1);
+ const std::size_t key_chunks=std::max<std::size_t>(1,std::min<std::size_t>(n/4096,64));
+ auto sorted=[&](auto record)->PointCloud<S>{
+  using Record=decltype(record);using Key=decltype(record.key);using Index=decltype(record.index);
+  std::vector<Record> records(n);
+  parallel_for(key_chunks,[&](std::size_t k){
+   for(auto i=n*k/key_chunks;i<n*(k+1)/key_chunks;++i){
+    const auto key=detail::voxel_key(c.points.col(static_cast<Eigen::Index>(i)),leaf);
+    const auto x=static_cast<std::uint64_t>(key[0])-static_cast<std::uint64_t>(lower[0]);
+    const auto y=static_cast<std::uint64_t>(key[1])-static_cast<std::uint64_t>(lower[1]);
+    const auto z=static_cast<std::uint64_t>(key[2])-static_cast<std::uint64_t>(lower[2]);
+    // X is most significant to match std::array's lexicographic ordering.
+    records[i]={static_cast<Key>((x*extent[1]+y)*extent[2]+z),static_cast<Index>(i)};
+   }
+  },std::min(threads,key_chunks));
+  // Radix sort is stable, so equal keys keep input order.
+  detail::radix_sort_by_key(records,volume-1,threads);
   return reduce(records);
+ };
+ if(compact){
+  // Narrow records halve the bytes the sort moves whenever keys and indices fit.
+  constexpr std::uint64_t narrow=std::uint64_t{1}<<32;
+  struct Narrow {std::uint32_t key;std::uint32_t index;};
+  struct Wide {std::uint64_t key;std::size_t index;};
+  if(volume<=narrow&&n<=narrow)return sorted(Narrow{});
+  return sorted(Wide{});
  }
  // Extremely sparse or wide ranges retain the full signed-coordinate key.
  struct Record {detail::VoxelKey key;std::size_t index;};
- std::vector<Record> records;records.reserve(c.size());
- for(std::size_t i=0;i<c.size();++i)records.push_back({detail::voxel_key(c.points.col(i),leaf),i});
- stable_by_key(records);
+ std::vector<Record> records(n);
+ parallel_for(key_chunks,[&](std::size_t k){
+  for(auto i=n*k/key_chunks;i<n*(k+1)/key_chunks;++i)records[i]={detail::voxel_key(c.points.col(static_cast<Eigen::Index>(i)),leaf),i};
+ },std::min(threads,key_chunks));
+ std::stable_sort(records.begin(),records.end(),[](const auto&a,const auto&b){return a.key<b.key;});
  return reduce(records);
 }
 // Low-cost representative-per-cell variant; first input point wins each cell.

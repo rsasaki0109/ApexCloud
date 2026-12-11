@@ -303,3 +303,33 @@ The basic-operation, Stanford and global-registration runners exited 0:
 - Open3D outputs were checked against ApexCloud's.
 - Open3D threads are set with `set_max_threads`. A first global run that set only
   `OMP_NUM_THREADS` was superseded, and its single-thread claim corrected.
+
+## Box bounds, point-to-plane, VGICP and local-map odometry
+
+All 15 suites (the 14 above plus `example_odometry`) pass in Release, Clang,
+Eigen 5, FMA (`-march=native -ffp-contract=fast`), ASan+UBSan and TSan.
+Sanitizer builds now compile at `-O1` (assertions stay on); the full ASan+UBSan
+run takes 79 s and TSan 42 s on the 4-vCPU host, against more than 20 minutes
+at `-O0` for the registration test and odometry example.
+
+New checks:
+- KD tree: `storage_order()` is a permutation; far-query results identical to
+  brute force on the scaled and plain paths (existing oracles), for the box
+  bounds and the sample-median split.
+- Voxel filter: an independent sum/count-clamped oracle, identical output for
+  1, 2, 3 and all hardware threads, wide and signed key ranges, overflow fallback.
+- Normals: tilted plane, sphere and needle against a reference eigensolver;
+  coordinates near 1.5e308 give finite normals or explicit invalidity.
+- Registration: robust-kernel weights; point-to-plane, Huber GICP and VGICP
+  recover known transforms; with a share of floor points lifted 0.25 m, Huber
+  at least halves and Cauchy quarters the plain solver's translation bias (and
+  Huber reduces GICP's); non-unit normals, non-finite options and degenerate inputs
+  are rejected; voxel-map neighbour sets; VGICP with walls on voxel faces;
+  local-map odometry on a synthetic trajectory with and without deskew.
+
+The registration-variant, local-map, dragon and LiDAR KD rounds, basic-operation
+and feature runners exited 0 (`docs/benchmarks/registration_variants/`,
+`docs/benchmarks/kdtree_far_queries/`, `docs/benchmarks/round_1234/`). The
+first new-code basic-operation run failed to build the PCL harness and was
+re-run; the baseline PCL feature runs measured current code and were discarded
+(see `docs/benchmarks/round_1234/README.md`).
