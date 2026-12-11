@@ -289,7 +289,7 @@ template <typename Scalar = float> class KDTree {
     while(hi-lo>=kParallelBuildMin){
       const auto n=hi-lo;
       constexpr std::size_t count=kSample,margin=kMargin;
-      std::array<double,kMaxSample> sample;
+      std::vector<double> sample(kMaxSample);  // heap: keeps the recursive build frame small
       for(std::size_t i=0;i<count;++i)sample[i]=records[lo+(2*i+1)*n/(2*count)].p[axis];
       std::sort(sample.begin(),sample.begin()+count);
       const auto rank=(mid-lo)*count/n;
@@ -356,10 +356,13 @@ template <typename Scalar = float> class KDTree {
       // partition instead of a full selection. The halves stay within a few
       // percent of equal; a pivot that leaves either side with less than a
       // quarter of the points (heavy ties) falls back to the exact median below.
-      std::array<double,kSampleMedianCount> sample;const auto count=last-first;
+      // The sample lives on the heap: a 1023-element array in this recursive
+      // frame overflows 1 MB stacks (Windows) on deep pathological trees.
+      const auto count=last-first;
       const std::size_t taken=std::min(kSampleMedianCount,(count/8)|1);
+      std::vector<double> sample(taken);
       for(std::size_t i=0;i<taken;++i)sample[i]=records[first+(2*i+1)*count/(2*taken)].p[axis];
-      std::nth_element(sample.begin(),sample.begin()+taken/2,sample.begin()+taken);
+      std::nth_element(sample.begin(),sample.begin()+static_cast<std::ptrdiff_t>(taken/2),sample.end());
       const double pivot=sample[taken/2];
       const auto cut=block_partition(records,first,last,[axis,pivot](const BuildRecord& r){return r.p[axis]<pivot;},workers);
       if(cut-first>=count/4&&last-cut>=count/4){
