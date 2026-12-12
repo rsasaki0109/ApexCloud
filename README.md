@@ -8,7 +8,8 @@ spatial search and selected geometry, segmentation and registration algorithms.
 
 **Status: experimental initial implementation.** This is not yet a complete PCL
 replacement. The table below distinguishes delivered algorithms from the roadmap.
-The API and custom compression format are not yet stable.
+The API and custom compression format are not yet stable. Current version:
+0.1.0 (`apexcloud/version.hpp`); see the [changelog](CHANGELOG.md).
 
 ## Design philosophy
 
@@ -63,7 +64,7 @@ intended portable target; no local ARM64 results are claimed.
 Consumer CMake:
 
 ```cmake
-find_package(ApexCloud CONFIG REQUIRED)
+find_package(ApexCloud 0.1 CONFIG REQUIRED)
 target_link_libraries(my_application PRIVATE apexcloud::apexcloud)
 ```
 
@@ -240,6 +241,10 @@ cmake --build build-asan --parallel 2
 ctest --test-dir build-asan --output-on-failure
 # Separate build: -DAPEXCLOUD_SANITIZER=thread
 ```
+
+`-DAPEXCLOUD_STRICT_WARNINGS=ON` (GCC/Clang) builds tests, examples and the
+per-header checks with `-Wall -Wextra -Wpedantic -Werror`. The checks compile each public
+header in its own translation unit; CI enables this option on Linux and macOS.
 
 Tests use analytical statistics/geometry, known transforms, randomized brute-force
 neighbor oracles, malformed independent binary fixtures, float/double edge cases,
