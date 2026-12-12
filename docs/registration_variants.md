@@ -200,8 +200,11 @@ within 1 m, 1e-4 step tolerances). ApexCloud 64d0e53, same host as above,
   keyframe is added; the split of that cost was not profiled). The voxel map
   stays the default.
 - Where the aeva drift comes from: the estimated path length is within 0.3%
-  of the true one (path scale 1.003), so the 1.25% drift is mostly heading:
-  the final rotation drift is 0.0094 rad.
+  of the true one (path scale 1.003). The position error is lateral: a single
+  rotation of 0.012 rad (about the vertical) about the start aligns the
+  voxel-map trajectory with ground truth to 0.29 m at the end (from 1.24 m).
+  The heading error is a real drift, not a fixed frame offset: it grows to
+  0.027 rad around frame 70 and falls back to 0.014 rad by frame 90.
 
 ### Aeva Doppler velocity
 
@@ -217,6 +220,30 @@ added. The bias could come from the sensor's velocity calibration, timing, or
 the finite-difference ground-truth velocity; it is not resolved here.
 (numpy 2.5.5.)
 
+### Aeva gyro
+
+The sequence also has the Aeva's built-in IMU (`imu/aeva_imu.csv`, 100 Hz;
+its calibration to the Aeva frame has an identity rotation).
+`benchmarks/aeva_gyro_check.py` integrates the gyro between consecutive scans
+and compares it with the ground-truth rotation (`docs/benchmarks/aeva_imu/`):
+
+| gyro bias removed | per-pair RMS error x / y / z (mrad) | rotation error over the 99 pairs |
+|---|---:|---:|
+| none | 1.07 / 1.03 / 0.64 | 0.138 rad |
+| mean over the first 4 s of the recording (standing still, 107 s before the first scan) | 0.38 / 0.46 / 0.20 | 0.018 rad |
+| mean error against ground truth (oracle, not usable online) | 0.38 / 0.43 / 0.17 | 0.0015 rad |
+
+Per pair the bias-corrected gyro error (0.63 mrad RMS angle) is about a third
+of the odometry's (1.8 mrad mean angle per frame). Over the sequence, though,
+the standstill bias differs from the oracle bias by up to 0.0015 rad/s, and the integrated rotation drifts by 0.018 rad, twice the odometry's
+0.0094 rad. Using the gyro as the initial rotation, or as a rotation prior in
+the Gauss–Newton solve (a prototype outside the repository, weights 1e3–1e12),
+did not lower the final position drift below 1.33% for the voxel map: weights
+that let the gyro dominate made it worse (1.5–1.8%). Without an online bias
+estimate the gyro cannot correct a heading drift of this size, so the library
+has no IMU input. Estimating the bias online needs a filter or smoother and
+longer sequences than these 10 s to evaluate.
+
 Reproduce:
 
 ```bash
@@ -231,4 +258,8 @@ python3 benchmarks/run_registration_variants.py --work ../work --output ../work/
 
 ```bash
 python3 -I benchmarks/aeva_doppler_check.py ../work/results-points-map/aeva_manifest.txt
+```
+
+```bash
+python3 -I benchmarks/aeva_gyro_check.py ../work/results-points-map/aeva_manifest.txt aeva_imu.csv --rotation-check T_imu_aeva.txt
 ```

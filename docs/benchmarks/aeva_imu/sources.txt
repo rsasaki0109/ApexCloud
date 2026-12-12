@@ -1,0 +1,5 @@
+# Inputs of aeva_gyro.csv (boreas-2024-12-03-10-24, CC-BY-4.0, https://boreas.s3.us-west-2.amazonaws.com/)
+imu/aeva_imu.csv   14129878 bytes  sha256 03d6943f2c63cb5335df46fb064ed666a2bd0b8746ad88e70e0074194a5a0480
+calib/T_imu_aeva.txt   147 bytes  sha256 8a581c8b169d90f3df1d9353a6304d84d6e8e837dc484af688c95132b0ed44e9
+# manifest: the aeva manifest written by run_registration_variants.py (100 scans of fetch_boreas_sequence.py)
+# numpy 2.5.5; benchmarks/aeva_gyro_check.py with --static-seconds 4 and --rotation-check calib/T_imu_aeva.txt
