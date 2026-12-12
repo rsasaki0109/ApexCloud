@@ -4,10 +4,10 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 before 1.0 the API, the custom compression format and the defaults can still change in a
 minor release.
 
-## [0.1.0] - unreleased
+## Unreleased (development version 0.1.0)
 
-The first tagged version: a C++20 header-only library with Eigen as its only required
-dependency. See the [feature table](README.md#features-and-supported-algorithms) for
+No release has been made yet. This section records what the development branch contains
+so far: a C++20 header-only library with Eigen as its only required dependency. See the [feature table](README.md#features-and-supported-algorithms) for
 the delivered algorithms and what is not implemented yet.
 
 ### Library
@@ -90,5 +90,3 @@ a like-for-like comparison against the named library and is not a general claim.
   - no Python, ROS 2 or CUDA adapters.
 - Local measurements are Linux x86-64 only. CI runs, but does not time, macOS, Windows
   and ARM64.
-
-[0.1.0]: https://github.com/rsasaki0109/ApexCloud

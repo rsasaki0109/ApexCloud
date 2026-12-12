@@ -8,8 +8,9 @@ spatial search and selected geometry, segmentation and registration algorithms.
 
 **Status: experimental initial implementation.** This is not yet a complete PCL
 replacement. The table below distinguishes delivered algorithms from the roadmap.
-The API and custom compression format are not yet stable. Current version:
-0.1.0 (`apexcloud/version.hpp`); see the [changelog](CHANGELOG.md).
+The API and custom compression format are not yet stable. No release has been
+made yet; the development version is 0.1.0 (`apexcloud/version.hpp`). See the
+[changelog](CHANGELOG.md) for what it contains.
 
 ## Design philosophy
 
