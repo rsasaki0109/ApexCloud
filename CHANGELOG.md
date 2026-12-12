@@ -1,0 +1,94 @@
+# Changelog
+
+All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/);
+before 1.0 the API, the custom compression format and the defaults can still change in a
+minor release.
+
+## Unreleased (development version 0.1.0)
+
+No release has been made yet. This section records what the development branch contains
+so far: a C++20 header-only library with Eigen as its only required dependency. See the [feature table](README.md#features-and-supported-algorithms) for
+the delivered algorithms and what is not implemented yet.
+
+### Library
+
+**Core and I/O**
+- `PointCloud` (float or double) with named attribute channels.
+- Strided `PointCloudView`.
+- Compensated statistics and transforms.
+- PCD reader and writer: ASCII, binary and LZF `binary_compressed`. The compressed format
+  is cross-checked with PCL 1.14 in both directions (`benchmarks/pcd_compressed_pcl_check.cpp`).
+- PLY readers (ASCII and binary, either endianness).
+- Little-endian writers.
+
+**Filters**
+- Exact and representative voxel downsampling, uniform, stride, random and
+  farthest-point sampling.
+- Pass-through and crop box.
+- Statistical and radius outlier removal.
+
+**Spatial search**
+- Exact KD-tree:
+  - nearest, kNN and radius search, plus capped radius counts;
+  - batch queries and reusable workspaces;
+  - threaded build;
+  - tight-box bounds for queries far from the points.
+- Octree, incremental spatial hash grid and sparse block voxel grid.
+
+**Features and geometry**
+- Normals and curvature.
+- FPFH.
+- PCA and point-to-line/plane distances.
+- Voxel change detection.
+
+**Segmentation**
+- Plane RANSAC.
+- Euclidean clustering and DBSCAN.
+
+**Registration**
+- Point-to-point ICP, point-to-plane ICP, GICP and VGICP:
+  - Huber and Cauchy kernels;
+  - thread-count deterministic;
+  - stop when the predicted relative cost decrease is small (`relative_cost_tolerance`).
+- GICP overload that takes a prepared target tree and covariances.
+- `LocalMapOdometry` with a keyframe voxel map or point map and optional constant-velocity
+  deskew.
+- Feature RANSAC global registration.
+
+**Compression**
+- Lossless XOR/varint compression with CRC32.
+
+**Version**
+- `apexcloud/version.hpp`: `APEXCLOUD_VERSION_*` macros, `apexcloud::version` and
+  `apexcloud::version_string`.
+
+### Packaging and checks
+- Installable CMake package `apexcloud::apexcloud` with a same-major version file. CI
+  builds an installed consumer on Linux, macOS and Windows.
+- Every public header is compiled on its own (`apexcloud_header_check`).
+- `APEXCLOUD_STRICT_WARNINGS` builds tests, examples and header checks with
+  `-Wall -Wextra -Wpedantic -Werror` on GCC/Clang; CI enables it on Linux and macOS.
+- Sanitizer CI jobs: AddressSanitizer + UndefinedBehaviorSanitizer, and
+  ThreadSanitizer.
+
+### Measured results
+Every number comes from the linked document, measured on the stated host. Each result is
+a like-for-like comparison against the named library and is not a general claim.
+- [Registration variants](docs/registration_variants.md), against Open3D and small_gicp:
+  - Point-to-plane ICP is 1.4–1.6× faster than Open3D.
+  - VGICP is on par with small_gicp.
+  - Huber GICP is 10–11% slower than small_gicp.
+- [KD-tree against nanoflann](docs/broad_evaluation.md):
+  - Far queries are within 4–26% of nanoflann for k ≤ 10, and faster for k64 and radius.
+  - Near LiDAR queries pay a few percent for the box test; the follow-up found no layout
+    that removes it.
+- [Local-map odometry](docs/registration_variants.md): the point map with deskew reaches
+  1.25% drift on the Aeva sequence, against 1.35% for the voxel map, at 1.8–2.9× the time.
+  The voxel map stays the default.
+
+### Known limitations
+- Not a PCL replacement:
+  - no NDT, loop closure, surface reconstruction or PCD `COUNT` > 1;
+  - no Python, ROS 2 or CUDA adapters.
+- Local measurements are Linux x86-64 only. CI runs, but does not time, macOS, Windows
+  and ARM64.

@@ -173,6 +173,30 @@ shared by the box test and the sampled split, at the level of run-to-run
 noise on this host. It is accepted for the 4× gain on far queries; no
 LiDAR-query speedup is claimed.
 
+**Follow-up after 0949b98, mostly negative.** A scratch harness timed
+ApexCloud against nanoflann (leaf 10) on the same queries. Setup:
+- 20,000 probes per cloud, with the same probe rule as `nanoflann_compare.cpp`.
+- One warmup, then the median of 6 timed repeats per process.
+- Equal distance checksums for both libraries.
+- Variants run alternately, 3 rounds, on the six Boreas scans and the dragon.
+
+Variants and results:
+- **Boxes disabled vs the current tree (LiDAR):** the geometric-mean ratio
+  improved by 4–5% for nearest (0.92 → 0.88 in one run, 0.96 → 0.90 in
+  another) and by about 3–4% for k10. That is the remaining cost of the box
+  test on near queries.
+- **Sampled median disabled:** k10 became about 10% slower (0.87 → 0.97), so
+  the sampled split is not the cause.
+- **Boxes only at nodes with at least 2048 points:** it gives up much of the
+  far-query gain (dragon at 49 mm, nearest 1.14 → 1.58), so it was rejected.
+- **Compact box storage (592351d):** boxes held only for box nodes, in
+  preorder, with the slot kept in the node padding. Absolute time for nearest
+  did not change, and k10 was 5–15% slower in every round, so it was reverted
+  (11e8752).
+
+The library is unchanged. The remaining cost is a few percent on near queries
+in exchange for 3–4× faster far queries.
+
 ## Voxel filter and normals after this round
 
 `run_basic_ops.py` at 16bb96c and at 9c564dc

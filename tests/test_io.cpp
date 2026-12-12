@@ -2,7 +2,10 @@
 #include <apexcloud/io/io.hpp>
 #include <chrono>
 #include <iostream>
+#include <algorithm>
+#include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace {
 void check(bool v,const char* message) { if(!v) throw std::runtime_error(message); }
@@ -26,20 +29,93 @@ template<class T> void roundtrip(const Scratch& s) {
     apexcloud::PointCloud<T> empty; apexcloud::write_pcd(s.file("empty.pcd"),empty,encoding); check(apexcloud::read_pcd<T>(s.file("empty.pcd")).empty(),"empty PCD");
     apexcloud::write_ply(s.file("empty.ply"),empty,encoding);check(apexcloud::read_ply<T>(s.file("empty.ply")).empty(),"empty PLY");
   }
+  // binary_compressed is PCD only; NaN/inf payloads must survive bit-exactly.
+  {
+    auto special=c; special.points(0,1)=-std::numeric_limits<T>::quiet_NaN(); special.points(2,2)=-std::numeric_limits<T>::infinity();
+    apexcloud::write_pcd(s.file("round_lzf.pcd"),special,apexcloud::IoEncoding::binary_compressed); auto p=apexcloud::read_pcd<T>(s.file("round_lzf.pcd"));
+    check(std::isnan(p.points(0,1))&&std::signbit(p.points(0,1))&&p.points(2,2)==-std::numeric_limits<T>::infinity(),"binary_compressed special values");
+    p.points(0,1)=special.points(0,1)=0; check(p.points==special.points&&p.attributes==special.attributes,"binary_compressed roundtrip");
+    apexcloud::PointCloud<T> empty; apexcloud::write_pcd(s.file("empty_lzf.pcd"),empty,apexcloud::IoEncoding::binary_compressed); check(apexcloud::read_pcd<T>(s.file("empty_lzf.pcd")).empty(),"empty binary_compressed PCD");
+    rejects([&]{apexcloud::write_ply(s.file("bad_lzf.ply"),c,apexcloud::IoEncoding::binary_compressed);});
+    rejects([&]{apexcloud::write_pcd(s.file("bad_enum.pcd"),c,static_cast<apexcloud::IoEncoding>(7));});
+    // A larger structured cloud (a grid) must compress and read back exactly.
+    apexcloud::PointCloud<T> grid(4096); for(Eigen::Index i=0;i<4096;++i) grid.points.col(i)<<T(i%64)*T(.25),T(i/64)*T(.25),T(0);
+    apexcloud::write_pcd(s.file("grid.pcd"),grid,apexcloud::IoEncoding::binary_compressed); apexcloud::write_pcd(s.file("grid_raw.pcd"),grid,apexcloud::IoEncoding::binary);
+    check(apexcloud::read_pcd<T>(s.file("grid.pcd")).points==grid.points,"grid binary_compressed roundtrip");
+    check(std::filesystem::file_size(s.file("grid.pcd"))<std::filesystem::file_size(s.file("grid_raw.pcd"))/2,"grid compresses");
+  }
   c.points(0,0)=-std::numeric_limits<T>::quiet_NaN(); c.points(1,0)=std::numeric_limits<T>::infinity();
   apexcloud::write_pcd(s.file("special.pcd"),c,apexcloud::IoEncoding::ascii); auto p=apexcloud::read_pcd<T>(s.file("special.pcd")); check(std::isnan(p.points(0,0)) && std::isinf(p.points(1,0)),"nan/inf ASCII");
   c.attributes["vector"].resize(3,3); rejects([&]{apexcloud::write_pcd(s.file("bad.pcd"),c);}); rejects([&]{apexcloud::write_ply(s.file("bad.ply"),c);});
 }
+// Encoder/decoder pair on edge lengths, runs longer than one reference, the
+// window edge and incompressible bytes; the encoder must respect its bound.
+void lzf_codec() {
+  using apexcloud::io_detail::lzf_compress; using apexcloud::io_detail::lzf_decompress;
+  std::uint64_t state=88172645463325252ULL; auto next=[&]{state^=state<<13;state^=state>>7;state^=state<<17;return static_cast<unsigned char>(state);};
+  std::vector<std::vector<unsigned char>> inputs{{},{1},{1,2},{7,7,7},std::vector<unsigned char>(1000,0)};
+  std::vector<unsigned char> random(20000); for(auto& b:random) b=next(); inputs.push_back(random);
+  std::vector<unsigned char> window(8192+300); for(std::size_t i=0;i<300;++i) window[i]=next(); for(std::size_t i=300;i<8192;++i) window[i]=next();
+  for(std::size_t i=0;i<300;++i) window[8192+i]=window[i];  // repeats exactly 8192 bytes back, then beyond the window
+  inputs.push_back(window);
+  std::vector<unsigned char> mixed; for(int r=0;r<200;++r){for(int i=0;i<37;++i)mixed.push_back(static_cast<unsigned char>(i*r));for(int i=0;i<5;++i)mixed.push_back(next());} inputs.push_back(mixed);
+  for(const auto& in:inputs) {
+    const auto packed=lzf_compress(in.data(),in.size()); check(packed.size()<=in.size()+(in.size()+31)/32,"LZF encoder bound");
+    std::vector<unsigned char> out(in.size()); lzf_decompress(packed.data(),packed.size(),out.data(),out.size()); check(out==in,"LZF roundtrip");
+  }
+  check(lzf_compress(inputs[4].data(),1000).size()<20,"LZF compresses runs");
+  // Random blocks: the decoder either rejects them or fills the output exactly;
+  // it must never touch memory outside either buffer (checked under ASan in CI).
+  std::size_t accepted=0;
+  for(int trial=0;trial<20000;++trial) {
+    std::vector<unsigned char> block(1+next()%48); for(auto& b:block) b=next();
+    if(trial%2) block[0]=static_cast<unsigned char>(block[0]%32);  // start with a literal run half the time
+    std::vector<unsigned char> out(next()%96);
+    try { lzf_decompress(block.data(),block.size(),out.data(),out.size()); ++accepted; } catch(const std::runtime_error&) {}
+  }
+  check(accepted<20000,"random LZF blocks are not all accepted");
+  // Decoder at the largest distance (8192: control low bits 31, distance byte 255).
+  std::vector<unsigned char> far; for(std::size_t i=0;i<8192;i+=32){far.push_back(31);for(int j=0;j<32;++j)far.push_back(window[i+static_cast<std::size_t>(j)]);}
+  far.insert(far.end(),{0x3f,0xff});  // length 1 + 2 = 3 bytes from 8192 back
+  std::vector<unsigned char> got(8195); lzf_decompress(far.data(),far.size(),got.data(),got.size());
+  check(std::equal(window.begin(),window.begin()+8192,got.begin())&&got[8192]==window[0]&&got[8194]==window[2],"LZF maximum distance");
+}
 }
 int main() {
   try {
-    Scratch s; roundtrip<float>(s);roundtrip<double>(s);
+    Scratch s; roundtrip<float>(s);roundtrip<double>(s); lzf_codec();
     const std::string header="VERSION .7\nFIELDS intensity z x y\nSIZE 2 8 4 1\nTYPE U F F I\nWIDTH 1\nHEIGHT 1\nPOINTS 1\n";
     s.text("independent.pcd",header+"DATA ascii\n65535 3.125 1.5 -2\n");
     auto c=apexcloud::read_pcd<double>(s.file("independent.pcd")); check(c.points.col(0)==Eigen::Vector3d(1.5,-2,3.125),"reordered PCD"); check(c.attributes.at("intensity")(0,0)==65535,"unsigned PCD");
     // Independently encoded little-endian U16, F64, F32 and I8.
     std::string bytes="\xff\xff"; const unsigned char payload[]={0,0,0,0,0,0,9,64,0,0,192,63,254}; bytes.append(reinterpret_cast<const char*>(payload),sizeof(payload));
     s.text("binary.pcd",header+"DATA binary\n"+bytes); c=apexcloud::read_pcd<double>(s.file("binary.pcd"));check(c.points.col(0)==Eigen::Vector3d(1.5,-2,3.125),"independent binary PCD");
+    // Hand-encoded binary_compressed: two identical points (U16, F64, F32, I8)
+    // stored field-major. The LZF block uses an overlapping reference (ff x3 at
+    // distance 1), plain references (8 bytes at distance 8, 4 at distance 4)
+    // and literal runs; sizes are 25 compressed and 30 uncompressed bytes.
+    {
+      const std::string two="VERSION .7\nFIELDS intensity z x y\nSIZE 2 8 4 1\nTYPE U F F I\nWIDTH 2\nHEIGHT 1\nPOINTS 2\nDATA binary_compressed\n";
+      const unsigned char block[]={25,0,0,0,30,0,0,0, 0x00,0xff, 0x20,0x00, 0x07,0,0,0,0,0,0,9,64, 0xc0,0x07, 0x03,0,0,192,63, 0x40,0x03, 0x01,0xfe,0xfe};
+      s.text("lzf.pcd",two+std::string(reinterpret_cast<const char*>(block),sizeof(block))); c=apexcloud::read_pcd<double>(s.file("lzf.pcd"));
+      for(Eigen::Index i=0;i<2;++i) check(c.points.col(i)==Eigen::Vector3d(1.5,-2,3.125)&&c.attributes.at("intensity")(0,i)==65535,"independent binary_compressed PCD");
+      // 4 zero points (48 bytes): one literal, then a 47-byte reference at distance 1 with a length extension byte.
+      const std::string zeros="VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nWIDTH 4\nHEIGHT 1\nPOINTS 4\nDATA binary_compressed\n";
+      const unsigned char zblock[]={5,0,0,0,48,0,0,0, 0x00,0x00, 0xe0,38,0x00};
+      s.text("lzf0.pcd",zeros+std::string(reinterpret_cast<const char*>(zblock),sizeof(zblock))); check(apexcloud::read_pcd<double>(s.file("lzf0.pcd")).points.isZero(),"LZF length extension");
+      auto bad=[&](std::vector<unsigned char> bytes,const std::string& head){s.text("bad_lzf.pcd",head+std::string(bytes.begin(),bytes.end()));rejects([&]{(void)apexcloud::read_pcd(s.file("bad_lzf.pcd"));});};
+      bad({2,0,0,0,48,0,0,0, 0x20,0x00},zeros);                         // reference before the first byte
+      bad({5,0,0,0,47,0,0,0, 0x00,0x00, 0xe0,38,0x00},zeros);           // uncompressed size not POINTS * record
+      bad({5,0,0,0,47,0,0,0, 0x00,0x00, 0xe0,37,0x00},zeros);           // consistent 47-byte block, still one byte short of 4 records
+      bad({5,0,0,0,48,0,0,0, 0x00,0x00, 0xe0,37,0x00},zeros);           // output one byte short
+      bad({7,0,0,0,48,0,0,0, 0x00,0x00, 0xe0,38,0x00, 0x00,0x00},zeros); // output overruns the declared size
+      bad({6,0,0,0,48,0,0,0, 0x00,0x00, 0xe0,38,0x00},zeros);           // block shorter than declared
+      bad({4,0,0,0,48,0,0,0, 0x00,0x00, 0xe0,38},zeros);                // reference missing its distance byte
+      bad({3,0,0,0,48,0,0,0, 0x05,0x00,0x00},zeros);                    // literal run past the block
+      bad({5,0,0,0},zeros);                                               // sizes truncated
+      // 10^6 declared points from a 5-byte block would need a 2400-fold expansion.
+      bad({5,0,0,0,0x00,0x1b,0xb7,0x00, 0x00,0x00, 0xe0,38,0x00},"VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nWIDTH 1000000\nHEIGHT 1\nPOINTS 1000000\nDATA binary_compressed\n");
+    }
     const std::string ply="ply\nformat ascii 1.0\nelement edge 1\nproperty int source\nproperty list uchar int targets\nelement vertex 1\nproperty uchar red\nproperty double z\nproperty float x\nproperty short y\nproperty list uchar float ignored\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n1 2 0 1\n255 3.125 1.5 -2 2 7 8\n3 0 0 0\n";
     s.text("independent.ply",ply); c=apexcloud::read_ply<double>(s.file("independent.ply"));check(c.points.col(0)==Eigen::Vector3d(1.5,-2,3.125),"PLY element skipping and property order");check(c.attributes.at("red")(0,0)==255,"PLY numeric color");
     const std::string big="ply\nformat binary_big_endian 1.0\nelement vertex 1\nproperty float y\nproperty double z\nproperty float x\nend_header\n";

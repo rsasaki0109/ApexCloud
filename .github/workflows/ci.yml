@@ -20,7 +20,7 @@ jobs:
         run: vcpkg install eigen3:x64-windows
       - name: Configure Unix
         if: runner.os != 'Windows'
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAPEXCLOUD_BUILD_BENCHMARKS=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAPEXCLOUD_BUILD_BENCHMARKS=ON -DAPEXCLOUD_STRICT_WARNINGS=ON
       - name: Configure Windows
         if: runner.os == 'Windows'
         run: cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DAPEXCLOUD_BUILD_BENCHMARKS=ON

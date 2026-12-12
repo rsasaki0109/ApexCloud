@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <apexcloud/version.hpp>
 #include <apexcloud/core/cloud.hpp>
 #include <apexcloud/io/io.hpp>
 #include <apexcloud/filters/filters.hpp>

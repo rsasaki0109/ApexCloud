@@ -23,7 +23,8 @@
 #include <vector>
 
 namespace apexcloud {
-enum class IoEncoding { ascii, binary };
+// binary_compressed is PCD only: an LZF-compressed, field-major payload.
+enum class IoEncoding { ascii, binary, binary_compressed };
 namespace io_detail {
 [[noreturn]] inline void fail(const std::string& s) { throw std::runtime_error("ApexCloud IO: " + s); }
 inline std::vector<std::string> words(const std::string& s) {
@@ -59,6 +60,91 @@ inline Type ply_type(const std::string& s) {
   if(s=="uint"||s=="uint32") return {'U',4};
   fail("unsupported PLY scalar type: "+s);
 }
+inline long double decode(const unsigned char* b,Type t,bool little) {
+  std::uint64_t u=0; for(unsigned i=0;i<t.bytes;++i) u |= std::uint64_t(b[i]) << (8*(little?i:t.bytes-1-i));
+  if(t.kind=='F') { if(t.bytes==4) return std::bit_cast<float>(static_cast<std::uint32_t>(u));
+  return std::bit_cast<double>(u); }
+  if(t.kind=='I' && (u & (std::uint64_t(1)<<(t.bytes*8-1)))) return static_cast<long double>(u)-std::ldexp(1.L,t.bytes*8);
+  return static_cast<long double>(u);
+}
+// LZF block format (as used by PCD binary_compressed). A control byte c < 32
+// starts a literal run of c + 1 bytes. Otherwise the top three bits hold a
+// length l (7 means an extension byte follows and is added), the low five bits
+// and the next byte a distance: the decoder copies l + 2 bytes starting
+// ((c & 31) << 8 | next) + 1 bytes back in the output (overlap allowed).
+// Decoding is strict: every reference must stay inside the output, the output
+// must be filled exactly and the input consumed exactly.
+// GCC 13 at -O3 vectorizes the overlap loop and, after inlining a call with an
+// empty output, reports -Wstringop-overflow for a store that the bounds checks
+// above it make unreachable; the warning is silenced for this function only.
+#if defined(__GNUC__)&&!defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+#endif
+inline void lzf_decompress(const unsigned char* in,std::size_t in_size,unsigned char* out,std::size_t out_size) {
+  std::size_t ip=0,op=0;
+  while(ip<in_size) {
+    const unsigned c=in[ip++];
+    if(c<32) {
+      const std::size_t len=c+1;
+      if(len>in_size-ip) fail("truncated LZF literal run");
+      if(len>out_size-op) fail("LZF data exceeds declared size");
+      std::copy_n(in+ip,len,out+op); ip+=len; op+=len;
+      continue;
+    }
+    std::size_t len=c>>5;
+    if(len==7) { if(ip>=in_size) fail("truncated LZF reference"); len+=in[ip++]; }
+    len+=2;
+    if(ip>=in_size) fail("truncated LZF reference");
+    const std::size_t distance=((std::size_t(c&31)<<8)|in[ip++])+1;
+    if(distance>op) fail("LZF reference before start of output");
+    if(len>out_size-op) fail("LZF data exceeds declared size");
+    unsigned char* const dst=out+op; const unsigned char* const src=dst-distance; op+=len;
+    if(distance>=len) std::copy_n(src,len,dst);
+    else for(std::size_t i=0;i<len;++i) dst[i]=src[i];  // overlap: bytes repeat with period `distance`
+  }
+  if(op!=out_size) fail("LZF data shorter than declared size");
+}
+#if defined(__GNUC__)&&!defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+// Greedy LZF encoder: a 3-byte hash finds one earlier candidate within the
+// 8192-byte window; matches of 3..264 bytes become references, the rest
+// literal runs of at most 32 bytes. Worst-case size is n + ceil(n / 32).
+inline std::vector<unsigned char> lzf_compress(const unsigned char* in,std::size_t n) {
+  constexpr std::size_t kWindow=8192,kMaxMatch=264,kHashBits=14;
+  std::vector<unsigned char> out;out.reserve(n+n/32+1);
+  std::vector<std::size_t> table(std::size_t{1}<<kHashBits,0);  // position + 1; 0 means empty
+  std::size_t ip=0,literal=0;
+  auto flush=[&](std::size_t end) {
+    while(literal<end) {
+      const std::size_t len=std::min<std::size_t>(32,end-literal);
+      out.push_back(static_cast<unsigned char>(len-1)); out.insert(out.end(),in+literal,in+literal+len); literal+=len;
+    }
+  };
+  while(ip+3<=n) {
+    const std::uint32_t key=std::uint32_t(in[ip])<<16|std::uint32_t(in[ip+1])<<8|in[ip+2];
+    const std::size_t h=(key*2654435761u)>>(32-kHashBits);
+    const std::size_t candidate=table[h]; table[h]=ip+1;
+    if(candidate&&ip-(candidate-1)<=kWindow) {
+      const std::size_t ref=candidate-1;
+      std::size_t len=0; const std::size_t limit=std::min(kMaxMatch,n-ip);
+      while(len<limit&&in[ref+len]==in[ip+len]) ++len;
+      if(len>=3) {
+        flush(ip);
+        const std::size_t offset=ip-ref-1,l=len-2;
+        if(l<7) out.push_back(static_cast<unsigned char>((l<<5)|(offset>>8)));
+        else { out.push_back(static_cast<unsigned char>((7u<<5)|(offset>>8))); out.push_back(static_cast<unsigned char>(l-7)); }
+        out.push_back(static_cast<unsigned char>(offset&255));
+        ip+=len; literal=ip;
+        continue;
+      }
+    }
+    ++ip;
+  }
+  flush(n);
+  return out;
+}
 inline long double number(std::istream& in, Type t, bool binary, bool little=true) {
   if(!binary) {
     std::string token; if(!(in>>token)) fail("truncated ASCII data");
@@ -84,11 +170,7 @@ inline long double number(std::istream& in, Type t, bool binary, bool little=tru
     return value;
   }
   std::array<unsigned char,8> b{}; if(!in.read(reinterpret_cast<char*>(b.data()),t.bytes)) fail("truncated binary data");
-  std::uint64_t u=0; for(unsigned i=0;i<t.bytes;++i) u |= std::uint64_t(b[i]) << (8*(little?i:t.bytes-1-i));
-  if(t.kind=='F') { if(t.bytes==4) return std::bit_cast<float>(static_cast<std::uint32_t>(u));
-  return std::bit_cast<double>(u); }
-  if(t.kind=='I' && (u & (std::uint64_t(1)<<(t.bytes*8-1)))) return static_cast<long double>(u)-std::ldexp(1.L,t.bytes*8);
-  return static_cast<long double>(u);
+  return decode(b.data(),t,little);
 }
 template<class Scalar> inline Scalar convert(long double v) {
   if(std::isfinite(v) && std::abs(v)>std::numeric_limits<Scalar>::max()) fail("value outside destination scalar range");
@@ -145,7 +227,8 @@ template<class Scalar> inline void body(std::ostream& out,const PointCloud<Scala
 }
 } // namespace io_detail
 
-// Supported subset: PCD 0.7 ASCII / packed little-endian binary, scalar fields
+// Supported subset: PCD 0.7 ASCII / packed little-endian binary / LZF
+// binary_compressed (little-endian sizes and values, field-major), scalar fields
 // (F32/F64, I/U8/16/32); PLY 1.0 scalar vertex properties and skipped list/other
 // elements, ASCII or either binary endian. Metadata / organization are not retained.
 // Channels are numeric values in the destination Scalar; packed RGB bit patterns and
@@ -162,7 +245,8 @@ template<class Scalar=float> PointCloud<Scalar> read_pcd(const std::filesystem::
   auto one=[&](const std::string& k)->std::string { if(!h.contains(k)||h.at(k).size()!=1) fail("invalid PCD "+k);
   return h.at(k)[0]; };
   auto version=one("VERSION"); if(version!=".7"&&version!="0.7") fail("unsupported PCD version");
-  auto mode=one("DATA"); if(mode!="ascii"&&mode!="binary") fail("unsupported PCD encoding: "+mode); bool binary=mode=="binary";
+  auto mode=one("DATA"); if(mode!="ascii"&&mode!="binary"&&mode!="binary_compressed") fail("unsupported PCD encoding: "+mode);
+  const bool compressed=mode=="binary_compressed",binary=mode=="binary"||compressed;
   if(!h.contains("FIELDS")||!h.contains("SIZE")||!h.contains("TYPE")) fail("missing PCD field declarations");
   const auto& names=h.at("FIELDS"); if(names.empty()||names.size()>4096 || h.at("SIZE").size()!=names.size()||h.at("TYPE").size()!=names.size()||(h.contains("COUNT")&&h.at("COUNT").size()!=names.size())) fail("inconsistent PCD fields");
   std::vector<Field> fields; std::size_t stride=0;
@@ -172,17 +256,59 @@ template<class Scalar=float> PointCloud<Scalar> read_pcd(const std::filesystem::
     auto t=type(h.at("TYPE")[j][0],count(h.at("SIZE")[j])); fields.push_back({names[j],t}); stride+=t.bytes;
   }
   validate_fields(fields); auto n=count(one("POINTS")); auto w=count(one("WIDTH")); auto height=count(one("HEIGHT")); if(mul(w,height)!=n) fail("PCD WIDTH * HEIGHT differs from POINTS");
+  if(compressed) {
+    // Header: compressed and uncompressed byte counts (uint32 little-endian),
+    // then the LZF block. Decompressed, field j holds all n values of that
+    // field back to back, the fields in header order.
+    std::array<unsigned char,8> sizes{};
+    if(!in.read(reinterpret_cast<char*>(sizes.data()),8)) fail("truncated PCD binary_compressed sizes");
+    const auto packed=static_cast<std::size_t>(decode(sizes.data(),{'U',4},true));
+    const auto unpacked=static_cast<std::size_t>(decode(sizes.data()+4,{'U',4},true));
+    if(unpacked!=mul(n,stride)) fail("PCD binary_compressed size differs from POINTS * record size");
+    if(packed>remaining(in)) fail("truncated PCD binary_compressed data");
+    // One 3-byte reference yields at most 264 bytes, so a block cannot expand
+    // more than 88-fold: reject larger declarations before allocating.
+    if(unpacked/88>packed) fail("PCD binary_compressed sizes are inconsistent");
+    std::vector<unsigned char> block(packed),data(unpacked);
+    if(packed&&!in.read(reinterpret_cast<char*>(block.data()),static_cast<std::streamsize>(packed))) fail("truncated PCD binary_compressed data");
+    lzf_decompress(block.data(),packed,data.data(),unpacked);
+    auto cloud=allocate<Scalar>(n,fields,unpacked,stride);
+    std::size_t offset=0;
+    for(const auto& f:fields) for(std::size_t i=0;i<n;++i,offset+=f.type.bytes) assign(cloud,f,i,decode(data.data()+offset,f.type,true));
+    return cloud;
+  }
   auto cloud=allocate<Scalar>(n,fields,remaining(in),binary?stride:fields.size());
   for(std::size_t i=0;i<n;++i) for(const auto& f:fields) assign(cloud,f,i,number(in,f.type,binary));
   return cloud;
 }
 template<class Scalar> void write_pcd(const std::filesystem::path& path,const PointCloud<Scalar>& cloud,IoEncoding encoding=IoEncoding::binary) {
-  using namespace io_detail; auto names=output_names(cloud); auto out=output(path); bool binary=encoding==IoEncoding::binary;
+  using namespace io_detail;
+  if(encoding!=IoEncoding::ascii&&encoding!=IoEncoding::binary&&encoding!=IoEncoding::binary_compressed) fail("invalid PCD encoding");
+  auto names=output_names(cloud); const bool binary=encoding==IoEncoding::binary,compressed=encoding==IoEncoding::binary_compressed;
+  std::vector<unsigned char> block; std::size_t unpacked=0;
+  if(compressed) {
+    // Built before the file is opened, so a size failure leaves no partial file.
+    unpacked=mul(mul(cloud.size(),names.size()),sizeof(Scalar));
+    if(unpacked>std::numeric_limits<std::uint32_t>::max()) fail("cloud too large for PCD binary_compressed (4 GiB payload limit)");
+    using U=std::conditional_t<sizeof(Scalar)==4,std::uint32_t,std::uint64_t>;
+    std::vector<unsigned char> data(unpacked); std::size_t offset=0;
+    for(std::size_t j=0;j<names.size();++j) for(std::size_t i=0;i<cloud.size();++i) {
+      const U u=std::bit_cast<U>(j<3?cloud.points(static_cast<Eigen::Index>(j),static_cast<Eigen::Index>(i)):cloud.attributes.at(names[j])(0,static_cast<Eigen::Index>(i)));
+      for(unsigned b=0;b<sizeof(Scalar);++b) data[offset++]=static_cast<unsigned char>((u>>(8*b))&255);
+    }
+    block=lzf_compress(data.data(),data.size());
+    if(block.size()>std::numeric_limits<std::uint32_t>::max()) fail("cloud too large for PCD binary_compressed (4 GiB payload limit)");
+  }
+  auto out=output(path);
   out<<"# .PCD v0.7\nVERSION 0.7\nFIELDS"; for(const auto& n:names) out<<' '<<n;
   out<<"\nSIZE"; for(std::size_t j=0;j<names.size();++j) out<<' '<<sizeof(Scalar);
   out<<"\nTYPE"; for(std::size_t j=0;j<names.size();++j) out<<" F";
   out<<"\nCOUNT"; for(std::size_t j=0;j<names.size();++j) out<<" 1";
-  out<<"\nWIDTH "<<cloud.size()<<"\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS "<<cloud.size()<<"\nDATA "<<(binary?"binary":"ascii")<<'\n'; body(out,cloud,names,binary);
+  out<<"\nWIDTH "<<cloud.size()<<"\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS "<<cloud.size()<<"\nDATA "<<(compressed?"binary_compressed":binary?"binary":"ascii")<<'\n';
+  if(!compressed) { body(out,cloud,names,binary); return; }
+  for(const std::size_t v:{block.size(),unpacked}) for(unsigned b=0;b<4;++b) out.put(static_cast<char>((v>>(8*b))&255));
+  out.write(reinterpret_cast<const char*>(block.data()),static_cast<std::streamsize>(block.size()));
+  out.flush(); if(!out) fail("failed writing output");
 }
 
 template<class Scalar=float> PointCloud<Scalar> read_ply(const std::filesystem::path& path) {
@@ -224,7 +350,9 @@ template<class Scalar=float> PointCloud<Scalar> read_ply(const std::filesystem::
   return cloud;
 }
 template<class Scalar> void write_ply(const std::filesystem::path& path,const PointCloud<Scalar>& cloud,IoEncoding encoding=IoEncoding::binary) {
-  using namespace io_detail; auto names=output_names(cloud); auto out=output(path); bool binary=encoding==IoEncoding::binary;
+  using namespace io_detail;
+  if(encoding!=IoEncoding::ascii&&encoding!=IoEncoding::binary) fail("PLY supports only ascii and binary encodings");
+  auto names=output_names(cloud); auto out=output(path); bool binary=encoding==IoEncoding::binary;
   out<<"ply\nformat "<<(binary?"binary_little_endian":"ascii")<<" 1.0\nelement vertex "<<cloud.size()<<'\n';
   for(const auto& n:names) out<<"property "<<(sizeof(Scalar)==4?"float":"double")<<' '<<n<<'\n';
   out<<"end_header\n"; body(out,cloud,names,binary);

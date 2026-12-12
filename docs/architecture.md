@@ -28,7 +28,8 @@ point; both child ranges collectively contain every input point exactly once.
 Construction partitions temporary 32-byte {x, y, z, index} records (one per point) alongside the final coordinates and indices. Ranges of at least 32,768 points select the median with two sampled pivots and fixed-size block partitions before a final `nth_element`; the block layout depends only on the range, so the tree is identical for any thread count. Subtrees whose points all have identical coordinates become one leaf sorted by original index. Distances are squared Euclidean doubles, defined as the fixed x/y/z summation evaluated with an unbounded exponent (exact power-of-two scaling outside ordinary double range);
 neighbor results sort by distance then original index. Rebuild after source changes.
 
-I/O is intentionally strict: no PCD binary_compressed codec, mesh reconstruction,
+I/O is intentionally strict: PCD binary_compressed uses an in-library LZF codec
+whose decoder rejects any reference outside the output and any size mismatch; no mesh reconstruction,
 or implicit packed-color interpretation. See README for the supported scalar subset.
 Selection preserves attributes; voxel centroid aggregation averages numeric channels,
 which is inappropriate for categorical labels and packed colors. Use representative

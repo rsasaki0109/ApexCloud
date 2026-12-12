@@ -177,7 +177,8 @@ int main(){
    std::vector<std::size_t> expect;for(std::size_t i=0;i<small.size();++i)if(means[i]<=mean+0.5*std::sqrt(var)+1e-12*mean)expect.push_back(i);
    const auto got=ids(statistical_outlier_removal(small,k,0.5));
    std::set<std::size_t> a(got.begin(),got.end()),b(expect.begin(),expect.end());std::size_t diff=0;
-   for(auto x:a)diff+=!b.count(x);for(auto x:b)diff+=!a.count(x);
+   for(auto x:a)diff+=!b.count(x);
+   for(auto x:b)diff+=!a.count(x);
    check(diff<=2);  // only points within rounding of the threshold may differ
   }
   PointCloud<double> big(70000);for(std::size_t i=0;i<big.size();++i)big.points.col(i)<<u(rng)*10,u(rng)*10,u(rng);

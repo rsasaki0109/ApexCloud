@@ -75,7 +75,8 @@ int main(){
     for(std::size_t i=0;i<n;++i){check(hits[i].index==oracle[i].index);check(std::abs(hits[i].squared_distance-oracle[i].squared_distance)<1e-11);}
     const auto closest=bucket_tree.nearest(q);check(bool(closest)==bool(n));if(n)check(closest->index==oracle[0].index);
     const auto radius=bucket_tree.radius(q,2);std::size_t found=0;
-    for(const auto& h:oracle)if(h.squared_distance<=4){check(found<radius.size()&&radius[found++].index==h.index);}check(found==radius.size());
+    for(const auto& h:oracle)if(h.squared_distance<=4){check(found<radius.size()&&radius[found++].index==h.index);}
+    check(found==radius.size());
    }
   }
  }
@@ -134,7 +135,8 @@ int main(){
      for(std::size_t i=0;i<hits.size();++i)check(hits[i].index==rank[i]);
     }
     const auto hits=scaled_tree.radius(q,4*scale);std::size_t found=0;
-    for(auto i:rank)if(displacement(i)<=4){check(found<hits.size()&&hits[found++].index==i);}check(found==hits.size());
+    for(auto i:rank)if(displacement(i)<=4){check(found<hits.size()&&hits[found++].index==i);}
+    check(found==hits.size());
    }
   }
  }

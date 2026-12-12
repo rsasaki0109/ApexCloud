@@ -8,7 +8,9 @@ spatial search and selected geometry, segmentation and registration algorithms.
 
 **Status: experimental initial implementation.** This is not yet a complete PCL
 replacement. The table below distinguishes delivered algorithms from the roadmap.
-The API and custom compression format are not yet stable.
+The API and custom compression format are not yet stable. No release has been
+made yet; the development version is 0.1.0 (`apexcloud/version.hpp`). See the
+[changelog](CHANGELOG.md) for what it contains.
 
 ## Design philosophy
 
@@ -31,7 +33,7 @@ See [research](docs/research.md), [architecture](docs/architecture.md) and
 | Area | Implemented | Not implemented yet |
 |---|---|---|
 | Core | float/double PointCloud, const-safe strided PointCloudView, named component channels, bounds, compensated centroid/population covariance, affine transform, in-place/reusable-output transform, concatenate, indexed extraction | Exact heterogeneous typed channels; complete reusable-output API for all algorithms |
-| I/O | PCD ASCII/binary; PLY ASCII/binary little/big-endian readers; little-endian writers; scalar attributes | PCD binary_compressed, PCD COUNT>1, mesh preservation, packed RGB bit semantics |
+| I/O | PCD ASCII/binary/binary_compressed (LZF, read and write; checked against PCL 1.14 in both directions); PLY ASCII/binary little/big-endian readers; little-endian writers; scalar attributes | PCD COUNT>1, mesh preservation, packed RGB bit semantics |
 | Filtering | Exact voxel centroid, representative voxel sampling, spatial uniform sampling, index-stride sampling, seeded random sampling, pass-through, crop box, statistical/radius outlier removal, NaN/Inf removal, farthest point sampling | Bounded-memory streaming approximate voxel centroid |
 | Spatial | Exact KD-tree and real octree nearest/kNN/radius, capped radius count, KD batch queries and reusable kNN workspace, incremental spatial hash grid with stable IDs, voxel hash map, two-level sparse 8³-block voxel grid | Incremental KD/octree mutation, lock-free concurrent updates |
 | Geometry/features | PCA, neighborhood normal/covariance-based curvature, FPFH (33-bin, threaded, deterministic), point-to-line/plane distances, voxel occupancy change detection | PFH, SHOT, ISS, convex hull |
@@ -63,7 +65,7 @@ intended portable target; no local ARM64 results are claimed.
 Consumer CMake:
 
 ```cmake
-find_package(ApexCloud CONFIG REQUIRED)
+find_package(ApexCloud 0.1 CONFIG REQUIRED)
 target_link_libraries(my_application PRIVATE apexcloud::apexcloud)
 ```
 
@@ -240,6 +242,10 @@ cmake --build build-asan --parallel 2
 ctest --test-dir build-asan --output-on-failure
 # Separate build: -DAPEXCLOUD_SANITIZER=thread
 ```
+
+`-DAPEXCLOUD_STRICT_WARNINGS=ON` (GCC/Clang) builds tests, examples and the
+per-header checks with `-Wall -Wextra -Wpedantic -Werror`. The checks compile each public
+header in its own translation unit; CI enables this option on Linux and macOS.
 
 Tests use analytical statistics/geometry, known transforms, randomized brute-force
 neighbor oracles, malformed independent binary fixtures, float/double edge cases,
