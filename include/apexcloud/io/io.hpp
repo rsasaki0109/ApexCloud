@@ -193,10 +193,13 @@ inline std::ofstream output(const std::filesystem::path& p) {
   std::ofstream f(p,std::ios::binary); if(!f) fail("cannot open output "+p.string()); f.imbue(std::locale::classic());
   return f;
 }
-struct Field { std::string name; Type type; bool list=false; Type length{'U',1}; };
+// `count` is the number of elements per point (PCD COUNT); it becomes the
+// attribute's row count. Coordinates and PLY properties have count 1.
+struct Field { std::string name; Type type; bool list=false; Type length{'U',1}; std::size_t count=1; };
 inline void validate_fields(const std::vector<Field>& fields) {
-  std::set<std::string> names; for(const auto& f:fields) { name(f.name); if(!names.insert(f.name).second) fail("duplicate property "+f.name); }
-  for(auto axis:{"x","y","z"}) { bool found=false; for(const auto& f:fields) if(f.name==axis&&!f.list) found=true; if(!found) fail("missing scalar coordinate "+std::string(axis)); }
+  // "_" marks ignored padding and may repeat (PCL writes one per padded gap).
+  std::set<std::string> names; for(const auto& f:fields) { name(f.name); if(f.name!="_"&&!names.insert(f.name).second) fail("duplicate property "+f.name); }
+  for(auto axis:{"x","y","z"}) { bool found=false; for(const auto& f:fields) if(f.name==axis&&!f.list) { if(f.count!=1) fail("coordinate "+std::string(axis)+" must have COUNT 1"); found=true; } if(!found) fail("missing scalar coordinate "+std::string(axis)); }
 }
 inline std::size_t remaining(std::ifstream& f) {
   auto start=f.tellg(); f.seekg(0,std::ios::end); auto end=f.tellg(); f.seekg(start);
@@ -206,30 +209,48 @@ inline std::size_t remaining(std::ifstream& f) {
 template<class Scalar> inline PointCloud<Scalar> allocate(std::size_t n,const std::vector<Field>& fields,std::size_t available,std::size_t min_bytes) {
   // Bound declarations by payload before allocating, even for malicious ASCII headers.
   if(n>static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max()) || (n && min_bytes>available/n)) fail("declared data exceeds input");
-  mul(mul(n,fields.size()),sizeof(Scalar)); PointCloud<Scalar> cloud(n);
-  for(const auto& f:fields) if(f.name!="x"&&f.name!="y"&&f.name!="z"&&!f.list&&f.name!="_") cloud.attributes[f.name].resize(1,static_cast<Eigen::Index>(n));
+  std::size_t elements=0; for(const auto& f:fields) { if(n&&f.count>available) fail("declared data exceeds input"); elements+=f.count; }
+  mul(mul(n,elements),sizeof(Scalar)); PointCloud<Scalar> cloud(n);
+  for(const auto& f:fields) if(f.name!="x"&&f.name!="y"&&f.name!="z"&&!f.list&&f.name!="_") cloud.attributes[f.name].resize(static_cast<Eigen::Index>(f.count),static_cast<Eigen::Index>(n));
   return cloud;
 }
-template<class Scalar> inline void assign(PointCloud<Scalar>& c,const Field& f,std::size_t i,long double v) {
+template<class Scalar> inline void assign(PointCloud<Scalar>& c,const Field& f,std::size_t i,long double v,std::size_t k=0) {
   auto value=convert<Scalar>(v); if(f.name=="x") c.points(0,i)=value; else if(f.name=="y") c.points(1,i)=value; else if(f.name=="z") c.points(2,i)=value;
-  else if(f.name!="_") c.attributes.at(f.name)(0,i)=value;
+  else if(f.name!="_") c.attributes.at(f.name)(static_cast<Eigen::Index>(k),static_cast<Eigen::Index>(i))=value;
 }
-template<class Scalar> inline std::vector<std::string> output_names(const PointCloud<Scalar>& c) {
+// Output columns: names and element counts (attribute rows). Multi-row
+// channels are allowed only where the format can declare them (PCD COUNT).
+template<class Scalar> inline std::vector<std::string> output_names(const PointCloud<Scalar>& c,std::vector<std::size_t>* counts=nullptr) {
   static_assert(std::is_same_v<Scalar,float>||std::is_same_v<Scalar,double>);
-  std::vector<std::string> names{"x","y","z"};
-  for(const auto& [n,v]:c.attributes) { name(n); if(n=="x"||n=="y"||n=="z"||n=="_") fail("reserved channel name"); if(v.rows()!=1||v.cols()!=c.points.cols()) fail("IO requires scalar channels matching point count"); names.push_back(n); }
+  std::vector<std::string> names{"x","y","z"}; if(counts) counts->assign(3,1);
+  for(const auto& [n,v]:c.attributes) {
+    name(n); if(n=="x"||n=="y"||n=="z"||n=="_") fail("reserved channel name");
+    if(v.cols()!=c.points.cols()||v.rows()<1||(!counts&&v.rows()!=1)) fail(counts?"IO requires channels with at least one row matching point count":"IO requires scalar channels matching point count");
+    names.push_back(n); if(counts) counts->push_back(static_cast<std::size_t>(v.rows()));
+  }
   return names;
 }
-template<class Scalar> inline void body(std::ostream& out,const PointCloud<Scalar>& c,const std::vector<std::string>& names,bool binary) {
+template<class Scalar> inline Scalar element(const PointCloud<Scalar>& c,const std::string& name,std::size_t j,std::size_t i,std::size_t k) {
+  return j<3?c.points(static_cast<Eigen::Index>(j),static_cast<Eigen::Index>(i)):c.attributes.at(name)(static_cast<Eigen::Index>(k),static_cast<Eigen::Index>(i));
+}
+template<class Scalar> inline void body(std::ostream& out,const PointCloud<Scalar>& c,const std::vector<std::string>& names,bool binary,const std::vector<std::size_t>& counts={}) {
   out<<std::setprecision(std::numeric_limits<Scalar>::max_digits10);
-  for(std::size_t i=0;i<c.size();++i) { for(std::size_t j=0;j<names.size();++j) { if(!binary&&j) out<<' '; put(out,j<3?c.points(j,i):c.attributes.at(names[j])(0,i),binary); } if(!binary) out<<'\n'; }
+  for(std::size_t i=0;i<c.size();++i) {
+    bool first=true;
+    for(std::size_t j=0;j<names.size();++j) for(std::size_t k=0;k<(counts.empty()?1:counts[j]);++k) {
+      if(!binary&&!first) out<<' ';
+      first=false; put(out,element(c,names[j],j,i,k),binary);
+    }
+    if(!binary) out<<'\n';
+  }
   out.flush(); if(!out) fail("failed writing output");
 }
 } // namespace io_detail
 
 // Supported subset: PCD 0.7 ASCII / packed little-endian binary / LZF
 // binary_compressed (little-endian sizes and values, field-major), scalar fields
-// (F32/F64, I/U8/16/32); PLY 1.0 scalar vertex properties and skipped list/other
+// (F32/F64, I/U8/16/32) with any positive COUNT (a COUNT c field becomes a
+// c-row channel; x, y, z must have COUNT 1; repeated "_" padding is skipped); PLY 1.0 scalar vertex properties and skipped list/other
 // elements, ASCII or either binary endian. Metadata / organization are not retained.
 // Channels are numeric values in the destination Scalar; packed RGB bit patterns and
 // integer values beyond its exact precision are not promised lossless preservation.
@@ -249,11 +270,13 @@ template<class Scalar=float> PointCloud<Scalar> read_pcd(const std::filesystem::
   const bool compressed=mode=="binary_compressed",binary=mode=="binary"||compressed;
   if(!h.contains("FIELDS")||!h.contains("SIZE")||!h.contains("TYPE")) fail("missing PCD field declarations");
   const auto& names=h.at("FIELDS"); if(names.empty()||names.size()>4096 || h.at("SIZE").size()!=names.size()||h.at("TYPE").size()!=names.size()||(h.contains("COUNT")&&h.at("COUNT").size()!=names.size())) fail("inconsistent PCD fields");
-  std::vector<Field> fields; std::size_t stride=0;
+  std::vector<Field> fields; std::size_t stride=0,elements=0;
   for(std::size_t j=0;j<names.size();++j) {
-    if(h.contains("COUNT")&&count(h.at("COUNT")[j])!=1) fail("PCD COUNT other than 1 is unsupported");
+    const std::size_t c=h.contains("COUNT")?count(h.at("COUNT")[j]):1; if(c==0) fail("PCD COUNT must be positive");
     if(h.at("TYPE")[j].size()!=1) fail("invalid PCD TYPE");
-    auto t=type(h.at("TYPE")[j][0],count(h.at("SIZE")[j])); fields.push_back({names[j],t}); stride+=t.bytes;
+    auto t=type(h.at("TYPE")[j][0],count(h.at("SIZE")[j])); Field f{names[j],t}; f.count=c; fields.push_back(f);
+    const std::size_t bytes=mul(t.bytes,c); if(stride>std::numeric_limits<std::size_t>::max()-bytes) fail("size overflow");
+    stride+=bytes; elements+=c;  // elements <= stride, so it cannot overflow first
   }
   validate_fields(fields); auto n=count(one("POINTS")); auto w=count(one("WIDTH")); auto height=count(one("HEIGHT")); if(mul(w,height)!=n) fail("PCD WIDTH * HEIGHT differs from POINTS");
   if(compressed) {
@@ -274,26 +297,28 @@ template<class Scalar=float> PointCloud<Scalar> read_pcd(const std::filesystem::
     lzf_decompress(block.data(),packed,data.data(),unpacked);
     auto cloud=allocate<Scalar>(n,fields,unpacked,stride);
     std::size_t offset=0;
-    for(const auto& f:fields) for(std::size_t i=0;i<n;++i,offset+=f.type.bytes) assign(cloud,f,i,decode(data.data()+offset,f.type,true));
+    // Each point's COUNT elements of a field are contiguous within the field's block.
+    for(const auto& f:fields) for(std::size_t i=0;i<n;++i) for(std::size_t k=0;k<f.count;++k,offset+=f.type.bytes) assign(cloud,f,i,decode(data.data()+offset,f.type,true),k);
     return cloud;
   }
-  auto cloud=allocate<Scalar>(n,fields,remaining(in),binary?stride:fields.size());
-  for(std::size_t i=0;i<n;++i) for(const auto& f:fields) assign(cloud,f,i,number(in,f.type,binary));
+  auto cloud=allocate<Scalar>(n,fields,remaining(in),binary?stride:elements);
+  for(std::size_t i=0;i<n;++i) for(const auto& f:fields) for(std::size_t k=0;k<f.count;++k) assign(cloud,f,i,number(in,f.type,binary),k);
   return cloud;
 }
 template<class Scalar> void write_pcd(const std::filesystem::path& path,const PointCloud<Scalar>& cloud,IoEncoding encoding=IoEncoding::binary) {
   using namespace io_detail;
   if(encoding!=IoEncoding::ascii&&encoding!=IoEncoding::binary&&encoding!=IoEncoding::binary_compressed) fail("invalid PCD encoding");
-  auto names=output_names(cloud); const bool binary=encoding==IoEncoding::binary,compressed=encoding==IoEncoding::binary_compressed;
+  std::vector<std::size_t> counts; auto names=output_names(cloud,&counts); const bool binary=encoding==IoEncoding::binary,compressed=encoding==IoEncoding::binary_compressed;
+  std::size_t elements=0; for(auto c:counts) elements+=c;
   std::vector<unsigned char> block; std::size_t unpacked=0;
   if(compressed) {
     // Built before the file is opened, so a size failure leaves no partial file.
-    unpacked=mul(mul(cloud.size(),names.size()),sizeof(Scalar));
+    unpacked=mul(mul(cloud.size(),elements),sizeof(Scalar));
     if(unpacked>std::numeric_limits<std::uint32_t>::max()) fail("cloud too large for PCD binary_compressed (4 GiB payload limit)");
     using U=std::conditional_t<sizeof(Scalar)==4,std::uint32_t,std::uint64_t>;
     std::vector<unsigned char> data(unpacked); std::size_t offset=0;
-    for(std::size_t j=0;j<names.size();++j) for(std::size_t i=0;i<cloud.size();++i) {
-      const U u=std::bit_cast<U>(j<3?cloud.points(static_cast<Eigen::Index>(j),static_cast<Eigen::Index>(i)):cloud.attributes.at(names[j])(0,static_cast<Eigen::Index>(i)));
+    for(std::size_t j=0;j<names.size();++j) for(std::size_t i=0;i<cloud.size();++i) for(std::size_t k=0;k<counts[j];++k) {
+      const U u=std::bit_cast<U>(element(cloud,names[j],j,i,k));
       for(unsigned b=0;b<sizeof(Scalar);++b) data[offset++]=static_cast<unsigned char>((u>>(8*b))&255);
     }
     block=lzf_compress(data.data(),data.size());
@@ -303,9 +328,9 @@ template<class Scalar> void write_pcd(const std::filesystem::path& path,const Po
   out<<"# .PCD v0.7\nVERSION 0.7\nFIELDS"; for(const auto& n:names) out<<' '<<n;
   out<<"\nSIZE"; for(std::size_t j=0;j<names.size();++j) out<<' '<<sizeof(Scalar);
   out<<"\nTYPE"; for(std::size_t j=0;j<names.size();++j) out<<" F";
-  out<<"\nCOUNT"; for(std::size_t j=0;j<names.size();++j) out<<" 1";
+  out<<"\nCOUNT"; for(auto c:counts) out<<' '<<c;
   out<<"\nWIDTH "<<cloud.size()<<"\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS "<<cloud.size()<<"\nDATA "<<(compressed?"binary_compressed":binary?"binary":"ascii")<<'\n';
-  if(!compressed) { body(out,cloud,names,binary); return; }
+  if(!compressed) { body(out,cloud,names,binary,counts); return; }
   for(const std::size_t v:{block.size(),unpacked}) for(unsigned b=0;b<4;++b) out.put(static_cast<char>((v>>(8*b))&255));
   out.write(reinterpret_cast<const char*>(block.data()),static_cast<std::streamsize>(block.size()));
   out.flush(); if(!out) fail("failed writing output");
