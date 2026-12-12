@@ -30,6 +30,9 @@ struct GICPOptions {
   // Convergence on the norm of the last rotation (radians) and translation step.
   double translation_tolerance=1e-7;
   double rotation_tolerance=1e-7;
+  // Also converge when the Gauss-Newton model predicts a cost decrease of at most
+  // this fraction of the current weighted cost (0 disables it).
+  double relative_cost_tolerance=1e-6;
   // Threads for covariance estimation and linearisation; results do not depend on it.
   std::size_t threads=1;
   RobustKernel robust_kernel=RobustKernel::none;
@@ -85,30 +88,35 @@ inline void validate_rigid(const Eigen::Matrix4d& initial,const char* message) {
      !(rotation.transpose()*rotation).isApprox(Eigen::Matrix3d::Identity(),1e-8)||std::abs(rotation.determinant()-1)>1e-8)
     throw std::invalid_argument(message);
 }
-struct LinearSystem {Eigen::Matrix<double,6,6> h;Eigen::Matrix<double,6,1> b;std::size_t count;};
+struct LinearSystem {Eigen::Matrix<double,6,6> h;Eigen::Matrix<double,6,1> b;double cost;std::size_t count;};
 // Gauss-Newton on SE(3) with left perturbation exp(delta) T, delta = (omega, v).
 // `linearize(i, r, t, system)` adds source point i's contribution at the current
 // rotation r and translation t, and returns whether it had a correspondence.
 // Fixed chunks summed in a fixed order make the result thread-count independent.
+// It also adds the point's weighted squared residual to system.cost.
+// Converges when the step is below both tolerances, or when the decrease the
+// Gauss-Newton model predicts for this step, b^T H^-1 b, is at most
+// relative_cost_tolerance times the current cost (0 disables that test); the
+// step is applied in both cases.
 // Stops on a rank-deficient or non-finite system (converged stays false).
 template<class Linearize>
 void gauss_newton(std::size_t points,std::size_t max_iterations,double rotation_tolerance,double translation_tolerance,
-                  std::size_t threads,RegistrationResult& result,Linearize&& linearize) {
+                  double relative_cost_tolerance,std::size_t threads,RegistrationResult& result,Linearize&& linearize) {
   const std::size_t chunks=std::max<std::size_t>(1,std::min<std::size_t>(points,64));
   std::vector<LinearSystem> partials(chunks);
   for(std::size_t iter=0;iter<max_iterations;++iter){
     const Eigen::Matrix3d r=result.transformation.topLeftCorner<3,3>();
     const Eigen::Vector3d t=result.transformation.topRightCorner<3,1>();
     parallel_for(chunks,[&](std::size_t chunk){
-      LinearSystem p{Eigen::Matrix<double,6,6>::Zero(),Eigen::Matrix<double,6,1>::Zero(),0};
+      LinearSystem p{Eigen::Matrix<double,6,6>::Zero(),Eigen::Matrix<double,6,1>::Zero(),0.0,0};
       const auto begin=points*chunk/chunks,end=points*(chunk+1)/chunks;
       for(auto i=begin;i<end;++i)if(linearize(i,r,t,p))++p.count;
       partials[chunk]=p;
     },threads==0?0:std::min(threads,chunks));
     Eigen::Matrix<double,6,6> h=Eigen::Matrix<double,6,6>::Zero();Eigen::Matrix<double,6,1> b=Eigen::Matrix<double,6,1>::Zero();
-    std::size_t count=0;
-    for(const auto& p:partials){h+=p.h;b+=p.b;count+=p.count;}
-    if(count<6||!h.allFinite()||!b.allFinite())break;
+    double cost=0;std::size_t count=0;
+    for(const auto& p:partials){h+=p.h;b+=p.b;cost+=p.cost;count+=p.count;}
+    if(count<6||!h.allFinite()||!b.allFinite()||!std::isfinite(cost))break;
     Eigen::LDLT<Eigen::Matrix<double,6,6>> ldlt(h);
     if(ldlt.info()!=Eigen::Success||!ldlt.isPositive()||(ldlt.vectorD().array()<=h.diagonal().cwiseAbs().maxCoeff()*1e-12).any())break;
     const Eigen::Matrix<double,6,1> delta=-ldlt.solve(b);
@@ -120,7 +128,9 @@ void gauss_newton(std::size_t points,std::size_t max_iterations,double rotation_
     step.topRightCorner<3,1>()=v;
     result.transformation=step*result.transformation;
     result.iterations=iter+1;
-    if(angle<=rotation_tolerance&&v.norm()<=translation_tolerance){result.converged=true;break;}
+    // Model decrease: cost(0) - cost(delta) = -b^T delta for the quadratic model.
+    const double predicted=-b.dot(delta);
+    if((angle<=rotation_tolerance&&v.norm()<=translation_tolerance)||(relative_cost_tolerance>0&&predicted<=relative_cost_tolerance*cost)){result.converged=true;break;}
   }
 }
 // Euclidean nearest-neighbour fitness and RMSE at the returned transform,
@@ -161,7 +171,8 @@ RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
   if(options.max_iterations==0||!(options.max_correspondence_distance>0)||!std::isfinite(options.max_correspondence_distance)||
      options.covariance_neighbors<3||!(options.covariance_epsilon>0)||!(options.covariance_epsilon<=1)||
      !std::isfinite(options.translation_tolerance)||options.translation_tolerance<0||
-     !std::isfinite(options.rotation_tolerance)||options.rotation_tolerance<0)
+     !std::isfinite(options.rotation_tolerance)||options.rotation_tolerance<0||
+     !std::isfinite(options.relative_cost_tolerance)||options.relative_cost_tolerance<0)
     throw std::invalid_argument("invalid GICP options");
   detail::validate_robust(options.robust_kernel,options.robust_scale);
   detail::validate_rigid(initial,"GICP initial transform must be rigid");
@@ -174,7 +185,7 @@ RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
   const auto source_cov=detail::gicp_covariances(source,source_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads);
   const double max_sq=options.max_correspondence_distance*options.max_correspondence_distance;
   RegistrationResult result;result.transformation=initial;
-  detail::gauss_newton(source.size(),options.max_iterations,options.rotation_tolerance,options.translation_tolerance,options.threads,result,
+  detail::gauss_newton(source.size(),options.max_iterations,options.rotation_tolerance,options.translation_tolerance,options.relative_cost_tolerance,options.threads,result,
     [&](std::size_t i,const Eigen::Matrix3d& r,const Eigen::Vector3d& t,detail::LinearSystem& p){
       const Eigen::Vector3d moved=r*source.points.col(static_cast<Eigen::Index>(i)).template cast<double>()+t;
       if(!moved.allFinite())throw std::overflow_error("GICP transformed coordinate overflow");
@@ -191,6 +202,7 @@ RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
       jacobian.leftCols<3>()=detail::skew(moved);jacobian.rightCols<3>()=-Eigen::Matrix3d::Identity();
       p.h.noalias()+=jacobian.transpose()*weight*jacobian;
       p.b.noalias()+=jacobian.transpose()*weight*residual;
+      p.cost+=residual.dot(weight*residual);
       return true;
     });
   detail::euclidean_metrics(source,target,target_tree,options.max_correspondence_distance,result);

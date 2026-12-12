@@ -66,7 +66,7 @@ std::pair<double,double> difference(const Eigen::Matrix4d& a,const Eigen::Matrix
 }
 Pair apex_p2l(const Frame& t,const Frame& s,const Options& o,const Eigen::Matrix4d& init,apexcloud::RobustKernel kernel,bool fixed){
   apexcloud::PointToPlaneOptions p;p.max_correspondence_distance=o.max_distance;p.robust_kernel=kernel;p.robust_scale=o.p2l_huber;
-  if(fixed){p.max_iterations=o.fixed_iterations;p.translation_tolerance=p.rotation_tolerance=0;}
+  if(fixed){p.max_iterations=o.fixed_iterations;p.translation_tolerance=p.rotation_tolerance=p.relative_cost_tolerance=0;}
   const auto r=apexcloud::point_to_plane_icp(s.cloud,t.cloud,t.normals,p,init);return {r.transformation,r.iterations};
 }
 Pair apex_gicp(const Frame& t,const Frame& s,const Options& o,const Eigen::Matrix4d& init,apexcloud::RobustKernel kernel){

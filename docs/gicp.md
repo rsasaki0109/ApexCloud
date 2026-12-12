@@ -18,8 +18,11 @@ small_gicp or PCL code was copied.
   `max_correspondence_distance`. Each residual `q − T p` is weighted by
   `(C_q + R C_p Rᵀ)⁻¹`.
 - Gauss–Newton steps on SE(3) use a left perturbation and a Rodrigues update,
-  solved by LDLT. The iteration stops when both the rotation and translation steps
-  fall below their tolerances. It also stops without convergence when there are
+  solved by LDLT. The iteration converges when both the rotation and translation
+  steps fall below their tolerances, or when the cost decrease the Gauss–Newton
+  model predicts for the step, `bᵀH⁻¹b`, is at most `relative_cost_tolerance`
+  (default 1e-6, 0 disables it) times the current weighted cost; the step is
+  applied in both cases. It also stops without convergence when there are
   fewer than six correspondences or the normal matrix is not positive definite.
 - Covariance estimation and linearisation run on 64 fixed chunks, reduced in
   order. Results, including the exact transform, are identical for any `threads`

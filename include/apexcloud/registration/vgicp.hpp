@@ -100,6 +100,9 @@ struct VGICPOptions {
   double covariance_epsilon=1e-3;
   double translation_tolerance=1e-7;
   double rotation_tolerance=1e-7;
+  // Also converge when the Gauss-Newton model predicts a cost decrease of at most
+  // this fraction of the current weighted cost (0 disables it).
+  double relative_cost_tolerance=1e-6;
   RobustKernel robust_kernel=RobustKernel::none;
   double robust_scale=1.0;
   std::size_t threads=1;  // results do not depend on it
@@ -110,6 +113,7 @@ inline void validate_vgicp(const VGICPOptions& o) {
   if(!(o.voxel_size>0)||!std::isfinite(o.voxel_size)||o.max_iterations==0||!(o.max_correspondence_distance>0)||
      std::isnan(o.max_correspondence_distance)||o.covariance_neighbors<3||!(o.covariance_epsilon>0)||!(o.covariance_epsilon<=1)||
      !std::isfinite(o.translation_tolerance)||o.translation_tolerance<0||!std::isfinite(o.rotation_tolerance)||o.rotation_tolerance<0||
+     !std::isfinite(o.relative_cost_tolerance)||o.relative_cost_tolerance<0||
      (o.neighbor_voxels!=1&&o.neighbor_voxels!=7&&o.neighbor_voxels!=27))
     throw std::invalid_argument("invalid VGICP options");
   validate_robust(o.robust_kernel,o.robust_scale);
@@ -134,7 +138,7 @@ RegistrationResult vgicp(const PointCloud<S>& source,const GaussianVoxelMap& tar
   const auto source_cov=detail::gicp_covariances(source,source_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads);
   const double max_sq=options.max_correspondence_distance*options.max_correspondence_distance;
   RegistrationResult result;result.transformation=initial;
-  detail::gauss_newton(source.size(),options.max_iterations,options.rotation_tolerance,options.translation_tolerance,options.threads,result,
+  detail::gauss_newton(source.size(),options.max_iterations,options.rotation_tolerance,options.translation_tolerance,options.relative_cost_tolerance,options.threads,result,
     [&](std::size_t i,const Eigen::Matrix3d& r,const Eigen::Vector3d& t,detail::LinearSystem& p){
       const Eigen::Vector3d moved=r*source.points.col(static_cast<Eigen::Index>(i)).template cast<double>()+t;
       if(!moved.allFinite())throw std::overflow_error("VGICP transformed coordinate overflow");
@@ -149,6 +153,7 @@ RegistrationResult vgicp(const PointCloud<S>& source,const GaussianVoxelMap& tar
       jacobian.leftCols<3>()=detail::skew(moved);jacobian.rightCols<3>()=-Eigen::Matrix3d::Identity();
       p.h.noalias()+=jacobian.transpose()*weight*jacobian;
       p.b.noalias()+=jacobian.transpose()*weight*residual;
+      p.cost+=residual.dot(weight*residual);
       return true;
     });
   const Eigen::Matrix3d r=result.transformation.topLeftCorner<3,3>();

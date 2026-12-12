@@ -266,7 +266,7 @@ int main() {
     for(std::size_t threads:{std::size_t(3),std::size_t(0)}){auto t=po;t.threads=threads;
       const auto other=apexcloud::point_to_plane_icp(resampled,target,t);check(other.iterations==p2l.iterations&&other.transformation==p2l.transformation);}
     // Zero tolerances run exactly max_iterations.
-    auto fixed=po;fixed.translation_tolerance=fixed.rotation_tolerance=0;fixed.max_iterations=7;
+    auto fixed=po;fixed.translation_tolerance=fixed.rotation_tolerance=fixed.relative_cost_tolerance=0;fixed.max_iterations=7;
     check(apexcloud::point_to_plane_icp(resampled,target,fixed).iterations==7);
     // One plane constrains only z, roll and pitch: rank-deficient, so no step.
     apexcloud::PointCloud<double> plane(400);
@@ -392,6 +392,33 @@ int main() {
     vbad=vo;vbad.covariance_neighbors=2;bad([&]{apexcloud::vgicp(resampled,target,vbad);});
     vbad=vo;vbad.robust_kernel=K::cauchy;vbad.robust_scale=-1;bad([&]{apexcloud::vgicp(resampled,target,vbad);});
     vbad=vo;vbad.neighbor_voxels=9;bad([&]{apexcloud::vgicp(resampled,target,vbad);});
+
+    // Cost-decrease convergence. The Gauss-Newton model cost is a sum of
+    // squares, so the decrease it predicts, b^T H^-1 b, never exceeds the
+    // current cost: a relative tolerance of 1 stops after the first step.
+    // The default (1e-6) stops no later than the step test alone and lands
+    // within a small distance of its pose; exact data still reach rounding
+    // (checked above with the defaults).
+    {
+      auto expect=[&](const apexcloud::RegistrationResult& strict,const apexcloud::RegistrationResult& relaxed,
+                      const apexcloud::RegistrationResult& single){
+        const Eigen::Matrix4d d=strict.transformation.inverse()*relaxed.transformation;
+        const double rot=Eigen::AngleAxisd(Eigen::Matrix3d(d.topLeftCorner<3,3>())).angle(),off=d.topRightCorner<3,1>().norm();
+        check(strict.converged&&relaxed.converged&&relaxed.iterations<=strict.iterations&&rot<1e-4&&off<1e-4);
+        check(single.converged&&single.iterations==1);
+      };
+      auto p_strict=po;p_strict.relative_cost_tolerance=0;auto p_one=po;p_one.relative_cost_tolerance=1;
+      expect(apexcloud::point_to_plane_icp(resampled,target,p_strict),p2l,apexcloud::point_to_plane_icp(resampled,target,p_one));
+      auto g_strict=go;g_strict.relative_cost_tolerance=0;auto g_one=go;g_one.relative_cost_tolerance=1;
+      expect(apexcloud::gicp(resampled,target,g_strict),apexcloud::gicp(resampled,target,go),apexcloud::gicp(resampled,target,g_one));
+      auto v_strict=vo;v_strict.relative_cost_tolerance=0;auto v_one=vo;v_one.relative_cost_tolerance=1;
+      expect(apexcloud::vgicp(resampled,target,v_strict),vg,apexcloud::vgicp(resampled,target,v_one));
+      for(double value:{-1e-6,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()}){
+        auto p=po;p.relative_cost_tolerance=value;bad([&]{apexcloud::point_to_plane_icp(resampled,target,p);});
+        auto g=go;g.relative_cost_tolerance=value;bad([&]{apexcloud::gicp(resampled,target,g);});
+        auto v=vo;v.relative_cost_tolerance=value;bad([&]{apexcloud::vgicp(resampled,target,v);});
+      }
+    }
   }
   std::cout<<"registration passed\n";
 }
