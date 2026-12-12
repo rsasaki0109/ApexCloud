@@ -27,6 +27,12 @@ the environment are in `docs/benchmarks/registration_variants/`.
 - All of these share one deterministic Gauss-Newton kernel (fixed chunking,
   ordered reduction): the 1- and 4-thread results below are bit-identical, and
   the harness enforces that for the local map.
+- The kernel converges when the rotation and translation steps fall below
+  their tolerances, or when the cost decrease its quadratic model predicts for
+  the step, `bᵀH⁻¹b`, is at most `relative_cost_tolerance` (default 1e-6)
+  times the current weighted cost. The second test was added after the first
+  round of this comparison showed that the 1e-7 step tolerances alone spent
+  most of the time on sub-millimetre refinements (see "Stopping rule" below).
 
 Tests (`tests/test_registration.cpp`) cover kernel weights, recovery of known
 transforms on a walls-and-cylinder scene, outlier rejection by the robust
@@ -46,7 +52,8 @@ prints a TUM trajectory.
   constant-velocity initial guess, one warmup.
 - Host: shared 4-vCPU cloud VM (Intel Xeon @ 2.30 GHz), GCC 13.3,
   `-O3 -DNDEBUG`, Eigen 3.4.0, small_gicp fa0cfc9, Open3D 0.20.0 (pip),
-  ApexCloud 7495e0c; runner `benchmarks/run_registration_variants.py`.
+  ApexCloud 78ee8b5; runner `benchmarks/run_registration_variants.py`.
+  All rows of one table come from the same run on the same host.
 - Timings are per pair (scan to scan) or per frame end to end (odometry);
   median over frames. Drift is the final pose error over the path length.
 
@@ -54,49 +61,78 @@ prints a TUM trajectory.
 
 summer (Velodyne):
 
-| run | median ms | mean trans. error m | final drift |
-|---|---:|---:|---:|
-| ApexCloud point-to-plane | 355 | 0.0166 | 2.23% |
-| Open3D point-to-plane | 298 | 0.0166 | 2.23% |
-| ApexCloud point-to-plane, 30 fixed iterations | 891 | 0.0166 | 2.23% |
-| Open3D point-to-plane, 30 fixed iterations | 1155 | 0.0166 | 2.23% |
-| ApexCloud point-to-plane + Huber (0.1 m) | 421 | 0.0191 | 3.23% |
-| Open3D point-to-plane + Huber (0.1 m) | 332 | 0.0191 | 3.23% |
-| ApexCloud GICP + Huber | 831 | 0.0220 | 3.80% |
-| small_gicp GICP + Huber | 592 | 0.0220 | 3.79% |
-| ApexCloud VGICP (1 voxel) | 543 | 0.0203 | 3.27% |
-| small_gicp VGICP | 510 | 0.0203 | 3.27% |
-| ApexCloud VGICP (1 voxel), 4 threads | 197 | 0.0203 | 3.27% |
-| ApexCloud VGICP (7 voxels) | 661 | 0.0203 | 3.10% |
+| run | median ms | median iterations | mean trans. error m | final drift |
+|---|---:|---:|---:|---:|
+| ApexCloud point-to-plane | 145 | 5 | 0.0165 | 2.23% |
+| Open3D point-to-plane | 217 | – | 0.0166 | 2.23% |
+| ApexCloud point-to-plane, 30 fixed iterations | 652 | 30 | 0.0166 | 2.23% |
+| Open3D point-to-plane, 30 fixed iterations | 848 | 30 | 0.0166 | 2.23% |
+| ApexCloud point-to-plane + Huber (0.1 m) | 172 | 6 | 0.0191 | 3.23% |
+| Open3D point-to-plane + Huber (0.1 m) | 248 | – | 0.0191 | 3.23% |
+| ApexCloud GICP + Huber | 490 | 6 | 0.0220 | 3.80% |
+| small_gicp GICP + Huber | 445 | 5 | 0.0220 | 3.79% |
+| ApexCloud VGICP (1 voxel) | 396 | 4 | 0.0203 | 3.27% |
+| small_gicp VGICP | 403 | 7 | 0.0203 | 3.27% |
+| ApexCloud VGICP (1 voxel), 4 threads | 131 | 4 | 0.0203 | 3.27% |
+| ApexCloud VGICP (7 voxels) | 441 | 4 | 0.0203 | 3.10% |
 
 aeva (FMCW):
 
-| run | median ms | mean trans. error m | final drift |
-|---|---:|---:|---:|
-| ApexCloud point-to-plane | 107 | 0.0430 | 1.68% |
-| Open3D point-to-plane | 101 | 0.0430 | 1.68% |
-| ApexCloud point-to-plane, 30 fixed iterations | 198 | 0.0430 | 1.68% |
-| Open3D point-to-plane, 30 fixed iterations | 255 | 0.0430 | 1.68% |
-| ApexCloud point-to-plane + Huber (0.1 m) | 181 | 0.0437 | 1.98% |
-| Open3D point-to-plane + Huber (0.1 m) | 146 | 0.0436 | 1.98% |
-| ApexCloud GICP + Huber | 275 | 0.0473 | 2.03% |
-| small_gicp GICP + Huber | 177 | 0.0467 | 2.00% |
-| ApexCloud VGICP (1 voxel) | 132 | 0.0507 | 2.12% |
-| small_gicp VGICP | 120 | 0.0507 | 2.12% |
-| ApexCloud VGICP (1 voxel), 4 threads | 53 | 0.0507 | 2.12% |
-| ApexCloud VGICP (7 voxels) | 166 | 0.0507 | 1.98% |
+| run | median ms | median iterations | mean trans. error m | final drift |
+|---|---:|---:|---:|---:|
+| ApexCloud point-to-plane | 50 | 9 | 0.0430 | 1.67% |
+| Open3D point-to-plane | 79 | – | 0.0430 | 1.68% |
+| ApexCloud point-to-plane, 30 fixed iterations | 152 | 30 | 0.0430 | 1.68% |
+| Open3D point-to-plane, 30 fixed iterations | 198 | 30 | 0.0430 | 1.68% |
+| ApexCloud point-to-plane + Huber (0.1 m) | 78 | 14 | 0.0436 | 1.98% |
+| Open3D point-to-plane + Huber (0.1 m) | 111 | – | 0.0436 | 1.98% |
+| ApexCloud GICP + Huber | 148 | 11 | 0.0473 | 2.03% |
+| small_gicp GICP + Huber | 133 | 10.5 | 0.0467 | 2.00% |
+| ApexCloud VGICP (1 voxel) | 93 | 7 | 0.0507 | 2.12% |
+| small_gicp VGICP | 97 | 10 | 0.0507 | 2.12% |
+| ApexCloud VGICP (1 voxel), 4 threads | 36 | 7 | 0.0507 | 2.12% |
+| ApexCloud VGICP (7 voxels) | 113 | 7 | 0.0506 | 1.98% |
+
+(Open3D does not report its iteration count. small_gicp's count includes the
+first linearisation, as in the harness. Iteration medians are over the 99 pairs.)
 
 Reading:
 
 - Accuracy matches the reference implementations: point-to-plane agrees with
-  Open3D to the fourth digit of drift; VGICP poses agree with small_gicp
-  exactly on summer and within 0.1 mm on aeva (`max_agreement_m`).
-- Speed: with each library's own stopping rule Open3D is 6–27% faster for
-  point-to-plane (plain and Huber), and small_gicp is 1.4–1.6× faster for Huber
-  GICP and 6–10% faster for single-thread VGICP. With an equal fixed iteration
-  count ApexCloud's point-to-plane is 1.3× faster than Open3D, so the
-  own-rule gap comes from the stopping criterion and iteration counts, not the
-  per-iteration cost. No speedup over small_gicp is claimed.
+  Open3D to the fourth digit of drift. VGICP poses differ from small_gicp's by
+  at most 0.4 mm (summer) and 1.1 mm (aeva) on any pair (`max_agreement_m`);
+  with step tolerances only they agreed to 0 and 0.1 mm, so this is the cost
+  of stopping earlier, comparable to where small_gicp itself stops
+  points. Huber GICP differs by at most 1.5 mm and 13 mm, unchanged.
+- Speed, each library with its own stopping rule, single thread:
+  - ApexCloud point-to-plane is 1.4–1.6× faster than Open3D (plain and Huber,
+    both sequences); with an equal fixed iteration count it is 1.3× faster, so
+    both the per-iteration cost and the stopping rule contribute.
+  - VGICP is on par with small_gicp (−2% on summer, −4% on aeva: within
+    what one run on a shared VM can resolve).
+  - Huber GICP is still 10–11% slower than small_gicp.
+  - These are one run per configuration on a shared VM with medians over 99
+    pairs; they show the order of magnitude, not a precise ratio.
+
+### Stopping rule
+
+The previous round (ApexCloud 7495e0c, step tolerances only) measured Open3D
+6–27% faster for point-to-plane and small_gicp 1.4–1.6× faster for Huber GICP.
+Profiling on summer pairs showed the per-iteration cost was equal or lower
+than small_gicp's. The difference was the stop: small_gicp's
+Levenberg–Marquardt stops (reporting no convergence) once a step cannot
+reduce the error at fixed correspondences, while 1e-7 step tolerances keep
+refining to far below a millimetre. The relative cost test cut the median
+iterations from 11 to 5 (point-to-plane), 11 to 6 (Huber GICP) and 7 to 4
+(VGICP) on summer, and from 15 to 9, 21 to 11 and 10 to 7 on aeva. Final
+drifts changed by at most 0.005 percentage points in the scan-to-scan tables
+and 0.03 in the odometry table (aeva scan-to-scan VGICP, 2.28% to 2.30%).
+On three summer pairs its poses lie within 0.11 mm and 1.6 µrad of fully
+step-converged ones; small_gicp stops up to 0.13 mm away on the same pairs.
+The previous round ran on a different CPU model of the same VM type, so its
+timings are not compared with these. `relative_cost_tolerance=0` restores the
+step-only rule.
+
 - The Huber kernel at 0.1 m did not reduce drift on these clean sequences; it
   is meant for outliers (tested synthetically).
 
@@ -104,30 +140,32 @@ Reading:
 
 | run | summer median ms | summer drift | aeva median ms | aeva drift |
 |---|---:|---:|---:|---:|
-| ApexCloud scan-to-scan VGICP | 477 | 3.22% | 122 | 2.28% |
-| ApexCloud local map | 328 | 0.53% | 147 | 1.56% |
-| ApexCloud local map, 4 threads | 132 | 0.53% | 68 | 1.56% |
-| ApexCloud local map + deskew | 322 | **0.09%** | 131 | **1.36%** |
-| small_gicp scan-to-model VGICP | 315 | 0.77% | 103 | 1.56% |
+| ApexCloud scan-to-scan VGICP | 363 | 3.22% | 87 | 2.30% |
+| ApexCloud local map | 259 | 0.53% | 105 | 1.55% |
+| ApexCloud local map, 4 threads | 97 | 0.53% | 47 | 1.55% |
+| ApexCloud local map + deskew | 254 | **0.09%** | 91 | **1.35%** |
+| small_gicp scan-to-model VGICP | 278 | 0.77% | 78 | 1.56% |
 
 (Final rotation drift, summer: 0.0027 rad with deskew, 0.0017 rad small_gicp;
-aeva: 0.0091 rad with deskew, 0.0105 rad small_gicp. Unconverged frames at the
-1e-4 tolerance within 64 iterations: summer 1 / 0 / 0 for local map / deskew /
-small_gicp, aeva 7 / 5 / 7.)
+aeva: 0.0094 rad with deskew, 0.0105 rad small_gicp. Unconverged frames at the
+1e-4 tolerance within 64 iterations: summer 0 / 0 / 0 for local map / deskew /
+small_gicp, aeva 5 / 2 / 7.)
 
 - The local map cuts the summer drift from 3.2% (scan to scan) to 0.53%;
   deskewing with the constant-velocity prediction brings it to 0.09% (5 cm
   over 55 m), against 1.30% for scan-to-scan GICP with deskew in
   `deskew_and_global_registration.md`.
-- On aeva the local map with deskew reaches 1.36% against small_gicp's 1.56%,
+- On aeva the local map with deskew reaches 1.35% against small_gicp's 1.56%,
   but it does not beat the scan-to-scan GICP with deskew recorded earlier
   (1.26%, `deskew_and_global_registration.md`): on this FMCW sequence the
   VGICP map approximation costs about as much as the map gains. Combining a
   GICP (kd-tree) local map with deskew is not evaluated here.
-- small_gicp is faster single-threaded (31 s vs 45 s total on summer); the
-  4-thread local map is faster than both single-thread runs, with identical
-  poses. Two 100-frame sequences are a small sample; the drift numbers are
-  evidence for the method, not a general accuracy ranking.
+- Single-threaded, the local map with deskew is 9% faster than small_gicp's
+  scan-to-model odometry per frame on summer (254 vs 278 ms median) and 16%
+  slower on aeva (91 vs 78 ms); the 4-thread local map is faster than both
+  single-thread runs, with identical poses. Two 100-frame sequences are a small
+  sample; the drift numbers are evidence for the method, not a general
+  accuracy ranking.
 
 Reproduce:
 
