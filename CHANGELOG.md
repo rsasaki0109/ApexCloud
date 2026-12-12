@@ -57,6 +57,10 @@ the delivered algorithms and what is not implemented yet.
   - thread-count deterministic;
   - stop when the predicted relative cost decrease is small (`relative_cost_tolerance`).
 - GICP overload that takes a prepared target tree and covariances.
+- Point-to-distribution NDT (`NDTVoxelMap`, `ndt`, `ndt_score`):
+  - reweighted Gauss-Newton (majorise-minimise) steps;
+  - 1/7/27-voxel scoring;
+  - thread-count deterministic.
 - `LocalMapOdometry` with a keyframe voxel map or point map and optional constant-velocity
   deskew.
 - Feature RANSAC global registration.
@@ -84,6 +88,10 @@ a like-for-like comparison against the named library and is not a general claim.
   - Point-to-plane ICP is 1.4–1.6× faster than Open3D.
   - VGICP is on par with small_gicp.
   - Huber GICP is 10–11% slower than small_gicp.
+- [NDT](docs/ndt.md), against PCL 1.14 on two Boreas sequences at 1 m and 2 m resolution:
+  - Accuracy and drift match PCL.
+  - The single-threaded median per pair is 1.2–1.6× shorter in three settings and 8% longer
+    in the fourth (Aeva, 1 m), where the reweighted steps need many iterations.
 - [KD-tree against nanoflann](docs/broad_evaluation.md):
   - Far queries are within 4–26% of nanoflann for k ≤ 10, and faster for k64 and radius.
   - Near LiDAR queries pay a few percent for the box test; the follow-up found no layout
@@ -94,7 +102,7 @@ a like-for-like comparison against the named library and is not a general claim.
 
 ### Known limitations
 - Not a PCL replacement:
-  - no NDT, loop closure or surface reconstruction;
+  - no distribution-to-distribution NDT, loop closure or surface reconstruction;
   - PLY list properties are skipped rather than read as channels;
   - no Python, ROS 2 or CUDA adapters.
 - Local measurements are Linux x86-64 only. CI runs, but does not time, macOS, Windows

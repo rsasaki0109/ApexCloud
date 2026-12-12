@@ -17,6 +17,7 @@
 #include <apexcloud/registration/gicp.hpp>
 #include <apexcloud/registration/point_to_plane.hpp>
 #include <apexcloud/registration/vgicp.hpp>
+#include <apexcloud/registration/ndt.hpp>
 #include <apexcloud/registration/odometry.hpp>
 #include <apexcloud/registration/deskew.hpp>
 #include <apexcloud/registration/global.hpp>

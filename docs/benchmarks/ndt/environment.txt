@@ -1,0 +1,9 @@
+host: shared 4-vCPU cloud VM, Intel(R) Xeon(R) Processor @ 2.30GHz
+compiler: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, CMAKE_BUILD_TYPE=Release
+eigen: libeigen3-dev 3.4.0-4build0.1
+pcl: libpcl-dev 1.14.0+dfsg-1 (Ubuntu 24.04 package)
+apexcloud: be2a3e1
+binary: apexcloud_ndt_compare (-DAPEXCLOUD_BUILD_BENCHMARKS=ON -DAPEXCLOUD_BENCHMARK_PCL=ON)
+command: apexcloud_ndt_compare --manifest <seq>_manifest.txt --resolution {1.0,2.0} --pcl-epsilon 1e-4
+sequences: Boreas summer (boreas-2021-07-27-14-43) and aeva (boreas-2024-12-03-10-24), 100 frames each, fetch_boreas_sequence.py
+runs: one run per configuration, one warmup pair per run; the four configurations ran back to back
