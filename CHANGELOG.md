@@ -16,8 +16,14 @@ the delivered algorithms and what is not implemented yet.
 - `PointCloud` (float or double) with named attribute channels.
 - Strided `PointCloudView`.
 - Compensated statistics and transforms.
-- PCD reader and writer: ASCII, binary and LZF `binary_compressed`. The compressed format
-  is cross-checked with PCL 1.14 in both directions (`benchmarks/pcd_compressed_pcl_check.cpp`).
+- PCD reader and writer: ASCII, binary and LZF `binary_compressed`.
+- PCD `COUNT` > 1 fields become multi-row channels (for example a 33-row `fpfh`), and are
+  written back with `COUNT` = rows.
+- Repeated `_` padding fields are skipped.
+- The PCD formats are cross-checked with PCL 1.14 in both directions
+  (`benchmarks/pcd_pcl_interop.cpp`):
+  - XYZI in `binary_compressed`;
+  - XYZ + FPFH33 in all three encodings.
 - PLY readers (ASCII and binary, either endianness).
 - Little-endian writers.
 
@@ -88,7 +94,8 @@ a like-for-like comparison against the named library and is not a general claim.
 
 ### Known limitations
 - Not a PCL replacement:
-  - no NDT, loop closure, surface reconstruction or PCD `COUNT` > 1;
+  - no NDT, loop closure or surface reconstruction;
+  - PLY list properties are skipped rather than read as channels;
   - no Python, ROS 2 or CUDA adapters.
 - Local measurements are Linux x86-64 only. CI runs, but does not time, macOS, Windows
   and ARM64.

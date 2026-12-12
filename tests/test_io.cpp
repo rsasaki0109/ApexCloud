@@ -46,7 +46,16 @@ template<class T> void roundtrip(const Scratch& s) {
   }
   c.points(0,0)=-std::numeric_limits<T>::quiet_NaN(); c.points(1,0)=std::numeric_limits<T>::infinity();
   apexcloud::write_pcd(s.file("special.pcd"),c,apexcloud::IoEncoding::ascii); auto p=apexcloud::read_pcd<T>(s.file("special.pcd")); check(std::isnan(p.points(0,0)) && std::isinf(p.points(1,0)),"nan/inf ASCII");
-  c.attributes["vector"].resize(3,3); rejects([&]{apexcloud::write_pcd(s.file("bad.pcd"),c);}); rejects([&]{apexcloud::write_ply(s.file("bad.ply"),c);});
+  // Multi-row channels: PCD writes COUNT = rows in every encoding and reads them
+  // back unchanged; PLY has no such declaration and rejects them.
+  c.attributes["vector"].resize(3,3); for(Eigen::Index k=0;k<9;++k) c.attributes["vector"](k)=T(k)-T(4.5);
+  for(auto encoding:{apexcloud::IoEncoding::ascii,apexcloud::IoEncoding::binary,apexcloud::IoEncoding::binary_compressed}) {
+    apexcloud::write_pcd(s.file("count.pcd"),c,encoding); auto p=apexcloud::read_pcd<T>(s.file("count.pcd"));
+    check(p.attributes.at("vector")==c.attributes.at("vector")&&p.attributes.at("intensity")==c.attributes.at("intensity"),"COUNT roundtrip");
+  }
+  rejects([&]{apexcloud::write_ply(s.file("bad.ply"),c);});
+  c.attributes["empty"].resize(0,3); rejects([&]{apexcloud::write_pcd(s.file("bad.pcd"),c);}); c.attributes.erase("empty");
+  c.attributes["short"].resize(2,2); rejects([&]{apexcloud::write_pcd(s.file("bad.pcd"),c);}); c.attributes.erase("short");
 }
 // Encoder/decoder pair on edge lengths, runs longer than one reference, the
 // window edge and incompressible bytes; the encoder must respect its bound.
@@ -115,6 +124,36 @@ int main() {
       bad({5,0,0,0},zeros);                                               // sizes truncated
       // 10^6 declared points from a 5-byte block would need a 2400-fold expansion.
       bad({5,0,0,0,0x00,0x1b,0xb7,0x00, 0x00,0x00, 0xe0,38,0x00},"VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nWIDTH 1000000\nHEIGHT 1\nPOINTS 1000000\nDATA binary_compressed\n");
+    }
+    // Hand-written COUNT fixtures: a 3-element U8 field, an I16 pair and two
+    // repeated "_" padding fields, in ASCII, binary and binary_compressed.
+    {
+      const std::string h="VERSION .7\nFIELDS x rgb _ y pair z _\nSIZE 4 1 1 4 2 4 4\nTYPE F U U F I F F\nCOUNT 1 3 2 1 2 1 1\nWIDTH 2\nHEIGHT 1\nPOINTS 2\n";
+      auto expect=[&](const apexcloud::PointCloud<double>& p,const char* what){
+        check(p.size()==2&&p.points.col(0)==Eigen::Vector3d(1.5,-2,3)&&p.points.col(1)==Eigen::Vector3d(0.5,4,-1),what);
+        Eigen::Matrix<double,3,2> rgb; rgb<<10,40,20,50,30,60; Eigen::Matrix<double,2,2> pair; pair<<-1,300,2,-400;
+        check(p.attributes.size()==2&&p.attributes.at("rgb")==rgb&&p.attributes.at("pair")==pair,what);
+      };
+      s.text("count_ascii.pcd",h+"DATA ascii\n1.5 10 20 30 0 0 -2 -1 2 3 0\n0.5 40 50 60 7 7 4 300 -400 -1 9\n");
+      expect(apexcloud::read_pcd<double>(s.file("count_ascii.pcd")),"COUNT ASCII");
+      // Point-major records: x(4) rgb(3) _(2) y(4) pair(2x2) z(4) _(4) = 25 bytes.
+      const unsigned char rec[]={0,0,192,63, 10,20,30, 0,0, 0,0,0,192, 255,255,2,0, 0,0,64,64, 0,0,0,0,
+                                 0,0,0,63, 40,50,60, 7,7, 0,0,128,64, 44,1,112,254, 0,0,128,191, 1,2,3,4};
+      s.text("count_bin.pcd",h+"DATA binary\n"+std::string(reinterpret_cast<const char*>(rec),sizeof(rec)));
+      expect(apexcloud::read_pcd<double>(s.file("count_bin.pcd")),"COUNT binary");
+      // Field-major (each point's COUNT elements contiguous), 50 bytes as literal runs.
+      const unsigned char fm[]={0,0,192,63, 0,0,0,63, 10,20,30, 40,50,60, 0,0, 7,7, 0,0,0,192, 0,0,128,64,
+                                255,255,2,0, 44,1,112,254, 0,0,64,64, 0,0,128,191, 0,0,0,0, 1,2,3,4};
+      std::string lzf; for(std::size_t i=0;i<sizeof(fm);i+=25){lzf.push_back(24);lzf.append(reinterpret_cast<const char*>(fm+i),25);}
+      const unsigned char sizes[]={52,0,0,0,50,0,0,0};
+      s.text("count_lzf.pcd",h+"DATA binary_compressed\n"+std::string(reinterpret_cast<const char*>(sizes),8)+lzf);
+      expect(apexcloud::read_pcd<double>(s.file("count_lzf.pcd")),"COUNT binary_compressed");
+      for(const auto& text:{std::string("VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 2 1\nWIDTH 1\nHEIGHT 1\nPOINTS 1\nDATA ascii\n1 2 3 4\n"),
+                            std::string("VERSION .7\nFIELDS x y z n\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 0\nWIDTH 1\nHEIGHT 1\nPOINTS 1\nDATA ascii\n1 2 3\n"),
+                            std::string("VERSION .7\nFIELDS x y z n\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 3\nWIDTH 1\nHEIGHT 1\nPOINTS 1\nDATA ascii\n1 2 3 4 5\n"),
+                            std::string("VERSION .7\nFIELDS x y z n\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 4611686018427387904\nWIDTH 1\nHEIGHT 1\nPOINTS 1\nDATA binary\n0000")}) {
+        s.text("bad_count.pcd",text);rejects([&]{(void)apexcloud::read_pcd(s.file("bad_count.pcd"));});
+      }
     }
     const std::string ply="ply\nformat ascii 1.0\nelement edge 1\nproperty int source\nproperty list uchar int targets\nelement vertex 1\nproperty uchar red\nproperty double z\nproperty float x\nproperty short y\nproperty list uchar float ignored\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n1 2 0 1\n255 3.125 1.5 -2 2 7 8\n3 0 0 0\n";
     s.text("independent.ply",ply); c=apexcloud::read_ply<double>(s.file("independent.ply"));check(c.points.col(0)==Eigen::Vector3d(1.5,-2,3.125),"PLY element skipping and property order");check(c.attributes.at("red")(0,0)==255,"PLY numeric color");
