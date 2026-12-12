@@ -157,6 +157,18 @@ void euclidean_metrics(const PointCloud<S>& source,const PointCloud<T>& target,c
 }
 }
 
+namespace detail {
+inline void validate_gicp(const GICPOptions& options) {
+  if(options.max_iterations==0||!(options.max_correspondence_distance>0)||!std::isfinite(options.max_correspondence_distance)||
+     options.covariance_neighbors<3||!(options.covariance_epsilon>0)||!(options.covariance_epsilon<=1)||
+     !std::isfinite(options.translation_tolerance)||options.translation_tolerance<0||
+     !std::isfinite(options.rotation_tolerance)||options.rotation_tolerance<0||
+     !std::isfinite(options.relative_cost_tolerance)||options.relative_cost_tolerance<0)
+    throw std::invalid_argument("invalid GICP options");
+  validate_robust(options.robust_kernel,options.robust_scale);
+}
+}  // namespace detail
+
 // Generalized-ICP (plane-to-plane, Segal et al. 2009) with Gauss-Newton steps on
 // SE(3). Correspondences are nearest target points within the maximum distance;
 // each residual q - T p is weighted by (C_q + R C_p R^T)^-1 with regularised
@@ -165,23 +177,25 @@ void euclidean_metrics(const PointCloud<S>& source,const PointCloud<T>& target,c
 // result is identical for any thread count. Like icp(), this is local: it needs
 // adequate initialisation. `rmse` and `fitness` describe Euclidean nearest
 // distances at the returned transform, comparable with icp().
+//
+// This overload registers against a prepared target: `target_tree` must index `target` (built from
+// it, so its indices are target columns) and `target_covariances` holds one
+// symmetric covariance per target point, e.g. detail::gicp_covariances of the
+// target or covariances carried over from earlier scans. Lets a caller reuse
+// the target side across registrations (a local map); the source side is
+// prepared here as in the overload below, which calls this one.
 template<class S,class T>
-RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
- const GICPOptions& options={},const Eigen::Matrix4d& initial=Eigen::Matrix4d::Identity()) {
-  if(options.max_iterations==0||!(options.max_correspondence_distance>0)||!std::isfinite(options.max_correspondence_distance)||
-     options.covariance_neighbors<3||!(options.covariance_epsilon>0)||!(options.covariance_epsilon<=1)||
-     !std::isfinite(options.translation_tolerance)||options.translation_tolerance<0||
-     !std::isfinite(options.rotation_tolerance)||options.rotation_tolerance<0||
-     !std::isfinite(options.relative_cost_tolerance)||options.relative_cost_tolerance<0)
-    throw std::invalid_argument("invalid GICP options");
-  detail::validate_robust(options.robust_kernel,options.robust_scale);
+RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,const KDTree<T>& target_tree,
+ const std::vector<Eigen::Matrix3d>& target_cov,const GICPOptions& options={},const Eigen::Matrix4d& initial=Eigen::Matrix4d::Identity()) {
+  detail::validate_gicp(options);
   detail::validate_rigid(initial,"GICP initial transform must be rigid");
   if(!source.points.allFinite()||!target.points.allFinite())throw std::invalid_argument("nonfinite GICP coordinates");
-  if(source.size()<options.covariance_neighbors||target.size()<options.covariance_neighbors)
-    throw std::invalid_argument("GICP needs at least covariance_neighbors points in each cloud");
-  KDTree<T> target_tree(target,16,options.threads);
+  if(source.size()<options.covariance_neighbors)throw std::invalid_argument("GICP needs at least covariance_neighbors source points");
+  if(target.size()==0||target_tree.size()!=target.size()||target_cov.size()!=target.size())
+    throw std::invalid_argument("GICP target, tree and covariances must have the same nonzero size");
+  for(const auto& c:target_cov)
+    if(!c.allFinite()||!c.isApprox(c.transpose(),1e-9))throw std::invalid_argument("GICP target covariances must be finite and symmetric");
   KDTree<S> source_tree(source,16,options.threads);
-  const auto target_cov=detail::gicp_covariances(target,target_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads);
   const auto source_cov=detail::gicp_covariances(source,source_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads);
   const double max_sq=options.max_correspondence_distance*options.max_correspondence_distance;
   RegistrationResult result;result.transformation=initial;
@@ -207,5 +221,16 @@ RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
     });
   detail::euclidean_metrics(source,target,target_tree,options.max_correspondence_distance,result);
   return result;
+}
+
+template<class S,class T>
+RegistrationResult gicp(const PointCloud<S>& source,const PointCloud<T>& target,
+ const GICPOptions& options={},const Eigen::Matrix4d& initial=Eigen::Matrix4d::Identity()) {
+  detail::validate_gicp(options);
+  if(!target.points.allFinite())throw std::invalid_argument("nonfinite GICP coordinates");
+  if(target.size()<options.covariance_neighbors)throw std::invalid_argument("GICP needs at least covariance_neighbors points in each cloud");
+  const KDTree<T> target_tree(target,16,options.threads);
+  return gicp(source,target,target_tree,
+    detail::gicp_covariances(target,target_tree,options.covariance_neighbors,options.covariance_epsilon,options.threads),options,initial);
 }
 }

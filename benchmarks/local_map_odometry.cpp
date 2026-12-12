@@ -14,6 +14,9 @@
 //   --keyframe-translation metres or --keyframe-rotation radians);
 // - apexcloud_local_map_deskew: the same, deskewing each scan with the
 //   constant-velocity prediction (only with --time-field);
+// - apexcloud_points_map(_deskew): the same keyframes as a point map (merged,
+//   thinned by the scan voxel, covariances re-estimated on the map) registered
+//   by GICP on a kd-tree (LocalMapType::points);
 // - small_gicp_vgicp_model: small_gicp's incremental Gaussian voxel map with
 //   every frame inserted (its default LRU horizon), GICP factors, the previous
 //   motion as the initial guess; scans voxelized by the same ApexCloud filter.
@@ -81,15 +84,17 @@ int main(int argc,char** argv){try{
   std::cout<<"run,threads,frame,milliseconds,iterations,converged,keyframe,rotation_error_rad,translation_error_m\n";
   struct Run {std::string name;std::size_t threads;std::vector<Eigen::Matrix4d> poses;std::vector<double> ms;std::size_t unconverged=0;};
   std::vector<Run> runs{{"apexcloud_vgicp_scan_to_scan",1,{},{}},{"apexcloud_local_map",1,{},{}},{"apexcloud_local_map",4,{},{}}};
-  if(!time_field.empty())runs.push_back({"apexcloud_local_map_deskew",1,{},{}});
+  runs.push_back({"apexcloud_points_map",1,{},{}});
+  if(!time_field.empty()){runs.push_back({"apexcloud_local_map_deskew",1,{},{}});runs.push_back({"apexcloud_points_map_deskew",1,{},{}});}
   runs.push_back({"small_gicp_vgicp_model",1,{},{}});
   for(auto& run:runs){
     auto options=[&]{apexcloud::LocalMapOdometryOptions o;o.scan_voxel=voxel;o.keyframes=keyframes;o.keyframe_translation=kf_t;o.keyframe_rotation=kf_r;
       o.registration.voxel_size=map_voxel;o.registration.max_correspondence_distance=max_distance;o.registration.threads=run.threads;
       o.registration.translation_tolerance=o.registration.rotation_tolerance=tolerance;o.registration.neighbor_voxels=neighbor_voxels;
       if(run.name=="apexcloud_vgicp_scan_to_scan"){o.keyframes=1;o.keyframe_translation=0;o.keyframe_rotation=0;}
+      if(run.name.rfind("apexcloud_points_map",0)==0)o.map_type=apexcloud::LocalMapType::points;
       return o;};
-    const bool deskew=run.name=="apexcloud_local_map_deskew",small=run.name.rfind("small_gicp",0)==0;
+    const bool deskew=run.name.size()>7&&run.name.compare(run.name.size()-7,7,"_deskew")==0,small=run.name.rfind("small_gicp",0)==0;
     for(int pass=0;pass<2;++pass){  // pass 0: warmup on the first three frames
       const std::size_t count=pass?frames.size():3;
       apexcloud::LocalMapOdometry odometry(options());
