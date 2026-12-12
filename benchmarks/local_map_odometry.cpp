@@ -25,8 +25,8 @@
 // (default 1e-4 rad and m, LocalMapOdometry's default; small_gicp's defaults are
 // 1e-3 m and 0.1 degrees). ApexCloud searches --neighbor-voxels voxels per
 // correspondence (default 1, as small_gicp's map).
-// The harness reports per-frame relative-pose errors and per-run drift; a
-// non-finite pose fails the run.
+// The harness reports per-frame relative-pose errors and per-run drift, and the
+// path scale (estimated over true path length); a non-finite pose fails the run.
 #include <apexcloud/registration/odometry.hpp>
 #include <apexcloud/io/io.hpp>
 #include <small_gicp/points/point_cloud.hpp>
@@ -131,15 +131,16 @@ int main(int argc,char** argv){try{
     }
   }
   std::cout<<"# summary (ms over all frames including the first; errors over consecutive pairs)\n"
-             "run,threads,frames,median_ms,total_ms,mean_rotation_error_rad,mean_translation_error_m,final_drift_m,final_drift_percent,final_rotation_drift_rad,unconverged\n";
+             "run,threads,frames,median_ms,total_ms,mean_rotation_error_rad,mean_translation_error_m,final_drift_m,final_drift_percent,final_rotation_drift_rad,unconverged,path_scale\n";
   for(const auto& run:runs){
-    double rs=0,ts=0;
-    for(std::size_t i=1;i<run.poses.size();++i){const auto [re,te]=difference(frames[i-1].truth.inverse()*frames[i].truth,run.poses[i-1].inverse()*run.poses[i]);rs+=re;ts+=te;}
+    double rs=0,ts=0,estimated_length=0;
+    for(std::size_t i=1;i<run.poses.size();++i){const auto [re,te]=difference(frames[i-1].truth.inverse()*frames[i].truth,run.poses[i-1].inverse()*run.poses[i]);rs+=re;ts+=te;
+      estimated_length+=(run.poses[i].topRightCorner<3,1>()-run.poses[i-1].topRightCorner<3,1>()).norm();}
     const auto [fr,ft]=difference(frames.front().truth.inverse()*frames.back().truth,run.poses.back());
     auto ms=run.ms;std::sort(ms.begin(),ms.end());double total=0;for(double m:ms)total+=m;
     const double pairs=static_cast<double>(run.poses.size()-1);
     std::cout<<run.name<<','<<run.threads<<','<<run.poses.size()<<','<<ms[ms.size()/2]<<','<<total<<','<<rs/pairs<<','<<ts/pairs
-             <<','<<ft<<','<<100*ft/length<<','<<fr<<','<<run.unconverged<<"\n";
+             <<','<<ft<<','<<100*ft/length<<','<<fr<<','<<run.unconverged<<','<<estimated_length/length<<"\n";
   }
   // The library promises thread-count independent results.
   for(const auto& a:runs)for(const auto& b:runs)if(a.name=="apexcloud_local_map"&&b.name==a.name&&a.threads==1&&b.threads==4)
