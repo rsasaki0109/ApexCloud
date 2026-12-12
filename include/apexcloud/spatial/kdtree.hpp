@@ -125,9 +125,7 @@ enum class KDTreeSplitRule { median, midpoint };
 template <typename Scalar = float> class KDTree {
   // Internal nodes split two ranges; leaves scan contiguous reordered coordinates.
   // Left children immediately follow their parent in preorder.
-  // `box` (in the padding after `axis`) is the node's slot in boxes_, assigned
-  // only to nodes that carry a box.
-  struct Node { std::size_t first=0,last=0; std::ptrdiff_t right=-1; double split=0; int axis=-1; std::uint32_t box=0; };
+  struct Node { std::size_t first=0,last=0; std::ptrdiff_t right=-1; double split=0; int axis=-1; };
   // Leaves have a negative axis; coincident leaves hold more than leaf_size_
   // points with identical coordinates, sorted by original index.
   static constexpr int kCoincidentLeaf=-2;
@@ -142,25 +140,15 @@ template <typename Scalar = float> class KDTree {
   // that axis (a split inside the box is never closer to q than the box).
   Eigen::Vector3d lower_=Eigen::Vector3d::Zero(),upper_=Eigen::Vector3d::Zero();
   // Tight point bounding boxes {lower[3], upper[3]} of large nodes and their
-  // children, stored compactly in preorder (Node::box is the slot): the boxes
-  // a descent reads then share cache lines instead of being spread over an
-  // array as long as nodes_, which kept near queries a few percent slower. At a node with at least kBoxNodeMin points
+  // children (other entries unused). At a node with at least kBoxNodeMin points
   // whose box does not contain the query, the search orders and prunes the two
   // children by the distance to their boxes instead of the split plane: around
   // thin surfaces a split cell is much larger than its points, and a query far
   // off the surface could not discard it.
   static constexpr std::size_t kBoxNodeMin=512,kBoxFillMin=256;
   std::vector<std::array<double,6>> boxes_;
-  // Slots in preorder for exactly the nodes fill_boxes visits.
-  void assign_boxes(std::ptrdiff_t id,std::size_t& next) {
-    auto& n=nodes_[static_cast<std::size_t>(id)];
-    if(next>std::numeric_limits<std::uint32_t>::max())throw std::length_error("KDTree: too many bounding-box nodes");
-    n.box=static_cast<std::uint32_t>(next++);
-    if(n.axis>=0&&n.last-n.first>=kBoxFillMin){assign_boxes(id+1,next);assign_boxes(n.right,next);}
-  }
-  const std::array<double,6>& box(std::ptrdiff_t id) const {return boxes_[nodes_[static_cast<std::size_t>(id)].box];}
   void fill_boxes(std::ptrdiff_t id) {
-    const auto& n=nodes_[static_cast<std::size_t>(id)];auto& b=boxes_[n.box];
+    const auto& n=nodes_[static_cast<std::size_t>(id)];auto& b=boxes_[static_cast<std::size_t>(id)];
     if(n.axis<0||n.last-n.first<kBoxFillMin){
       for(int d=0;d<3;++d){b[d]=points_(d,static_cast<Eigen::Index>(n.first));b[3+d]=b[d];}
       for(auto pos=n.first+1;pos<n.last;++pos)for(int d=0;d<3;++d){
@@ -172,7 +160,7 @@ template <typename Scalar = float> class KDTree {
       return;
     }
     fill_boxes(id+1);fill_boxes(n.right);
-    const auto& l=box(id+1);const auto& r=box(n.right);
+    const auto& l=boxes_[static_cast<std::size_t>(id+1)];const auto& r=boxes_[static_cast<std::size_t>(n.right)];
     for(int d=0;d<3;++d){b[d]=std::min(l[d],r[d]);b[3+d]=std::max(l[3+d],r[3+d]);}
   }
   // Children of a box node, closer box first, with each child's per-axis offsets
@@ -183,10 +171,10 @@ template <typename Scalar = float> class KDTree {
     if(n.last-n.first<kBoxNodeMin)return false;
     // A query inside the node's own box (the usual case near the surface) is
     // served as well by the cheaper split-plane order and bounds.
-    const auto& own=boxes_[n.box];
+    const auto& own=boxes_[static_cast<std::size_t>(id)];
     if(q[0]>=own[0]&&q[0]<=own[3]&&q[1]>=own[1]&&q[1]<=own[4]&&q[2]>=own[2]&&q[2]<=own[5])return false;
     auto fill=[&](std::ptrdiff_t child,double* offset){
-      const auto& b=box(child);
+      const auto& b=boxes_[static_cast<std::size_t>(child)];
       for(int d=0;d<3;++d)offset[d]=q[d]<b[d]?q[d]-b[d]:(q[d]>b[3+d]?q[d]-b[3+d]:0.0);
       return offset[0]*offset[0]+offset[1]*offset[1]+offset[2]*offset[2];
     };
@@ -922,12 +910,8 @@ public:
         order_[pos]=records[pos].index;
       }
     },workers);
-    if(root_>=0){
-      // Balanced trees give about 4 * n / kBoxFillMin boxes; very unbalanced
-      // splits (midpoint rule) can give up to 2 * n, checked in assign_boxes.
-      std::size_t slots=0;assign_boxes(root_,slots);
-      boxes_.resize(slots);fill_boxes(root_);
-    }
+    boxes_.resize(nodes_.size());
+    if(root_>=0)fill_boxes(root_);
   }
   std::size_t size() const noexcept {return order_.size();}
   bool empty() const noexcept {return order_.empty();}
