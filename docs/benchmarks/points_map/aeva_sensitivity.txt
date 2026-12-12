@@ -1,0 +1,23 @@
+# aeva sensitivity of the deskewed local maps: one option changed from the defaults of local_map_odometry.cpp per block
+# binary built by run_registration_variants.py from the working tree whose library and harness equal commit d0e1cad; columns: run,median_ms,final_drift_percent,final_rotation_drift_rad,unconverged
+== aeva_kf40
+apexcloud_local_map_deskew,100.113137,1.305630182,0.01004582852,3
+apexcloud_points_map_deskew,233.327494,1.25273605,0.00940063856,2
+== aeva_kft05
+apexcloud_local_map_deskew,114.325299,1.324202035,0.008667401077,2
+apexcloud_points_map_deskew,359.059715,1.198888264,0.008471236239,2
+== aeva_dist05
+apexcloud_local_map_deskew,108.874414,1.315911155,0.0101209715,4
+apexcloud_points_map_deskew,213.114423,1.260359131,0.009709216393,2
+== aeva_dist2
+apexcloud_local_map_deskew,97.333957,1.366765863,0.009936366979,4
+apexcloud_points_map_deskew,222.648052,1.272113286,0.009347712036,0
+== aeva_vox015
+apexcloud_local_map_deskew,140.029613,1.337582708,0.00783878336,2
+apexcloud_points_map_deskew,403.912909,1.277737481,0.009010500354,0
+== aeva_mapvox05
+apexcloud_local_map_deskew,120.029881,1.27364512,0.009633386135,3
+apexcloud_points_map_deskew,282.216545,1.252170425,0.009360693452,2
+== aeva_kf10
+apexcloud_local_map_deskew,93.254994,1.366037651,0.009142140651,2
+apexcloud_points_map_deskew,228.577702,1.256593797,0.009914310468,2
