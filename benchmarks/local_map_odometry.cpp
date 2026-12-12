@@ -14,6 +14,9 @@
 //   --keyframe-translation metres or --keyframe-rotation radians);
 // - apexcloud_local_map_deskew: the same, deskewing each scan with the
 //   constant-velocity prediction (only with --time-field);
+// - apexcloud_points_map(_deskew): the same keyframes as a point map (merged,
+//   thinned by the scan voxel, covariances re-estimated on the map) registered
+//   by GICP on a kd-tree (LocalMapType::points);
 // - small_gicp_vgicp_model: small_gicp's incremental Gaussian voxel map with
 //   every frame inserted (its default LRU horizon), GICP factors, the previous
 //   motion as the initial guess; scans voxelized by the same ApexCloud filter.
@@ -22,8 +25,8 @@
 // (default 1e-4 rad and m, LocalMapOdometry's default; small_gicp's defaults are
 // 1e-3 m and 0.1 degrees). ApexCloud searches --neighbor-voxels voxels per
 // correspondence (default 1, as small_gicp's map).
-// The harness reports per-frame relative-pose errors and per-run drift; a
-// non-finite pose fails the run.
+// The harness reports per-frame relative-pose errors and per-run drift, and the
+// path scale (estimated over true path length); a non-finite pose fails the run.
 #include <apexcloud/registration/odometry.hpp>
 #include <apexcloud/io/io.hpp>
 #include <small_gicp/points/point_cloud.hpp>
@@ -81,15 +84,17 @@ int main(int argc,char** argv){try{
   std::cout<<"run,threads,frame,milliseconds,iterations,converged,keyframe,rotation_error_rad,translation_error_m\n";
   struct Run {std::string name;std::size_t threads;std::vector<Eigen::Matrix4d> poses;std::vector<double> ms;std::size_t unconverged=0;};
   std::vector<Run> runs{{"apexcloud_vgicp_scan_to_scan",1,{},{}},{"apexcloud_local_map",1,{},{}},{"apexcloud_local_map",4,{},{}}};
-  if(!time_field.empty())runs.push_back({"apexcloud_local_map_deskew",1,{},{}});
+  runs.push_back({"apexcloud_points_map",1,{},{}});
+  if(!time_field.empty()){runs.push_back({"apexcloud_local_map_deskew",1,{},{}});runs.push_back({"apexcloud_points_map_deskew",1,{},{}});}
   runs.push_back({"small_gicp_vgicp_model",1,{},{}});
   for(auto& run:runs){
     auto options=[&]{apexcloud::LocalMapOdometryOptions o;o.scan_voxel=voxel;o.keyframes=keyframes;o.keyframe_translation=kf_t;o.keyframe_rotation=kf_r;
       o.registration.voxel_size=map_voxel;o.registration.max_correspondence_distance=max_distance;o.registration.threads=run.threads;
       o.registration.translation_tolerance=o.registration.rotation_tolerance=tolerance;o.registration.neighbor_voxels=neighbor_voxels;
       if(run.name=="apexcloud_vgicp_scan_to_scan"){o.keyframes=1;o.keyframe_translation=0;o.keyframe_rotation=0;}
+      if(run.name.rfind("apexcloud_points_map",0)==0)o.map_type=apexcloud::LocalMapType::points;
       return o;};
-    const bool deskew=run.name=="apexcloud_local_map_deskew",small=run.name.rfind("small_gicp",0)==0;
+    const bool deskew=run.name.size()>7&&run.name.compare(run.name.size()-7,7,"_deskew")==0,small=run.name.rfind("small_gicp",0)==0;
     for(int pass=0;pass<2;++pass){  // pass 0: warmup on the first three frames
       const std::size_t count=pass?frames.size():3;
       apexcloud::LocalMapOdometry odometry(options());
@@ -126,15 +131,16 @@ int main(int argc,char** argv){try{
     }
   }
   std::cout<<"# summary (ms over all frames including the first; errors over consecutive pairs)\n"
-             "run,threads,frames,median_ms,total_ms,mean_rotation_error_rad,mean_translation_error_m,final_drift_m,final_drift_percent,final_rotation_drift_rad,unconverged\n";
+             "run,threads,frames,median_ms,total_ms,mean_rotation_error_rad,mean_translation_error_m,final_drift_m,final_drift_percent,final_rotation_drift_rad,unconverged,path_scale\n";
   for(const auto& run:runs){
-    double rs=0,ts=0;
-    for(std::size_t i=1;i<run.poses.size();++i){const auto [re,te]=difference(frames[i-1].truth.inverse()*frames[i].truth,run.poses[i-1].inverse()*run.poses[i]);rs+=re;ts+=te;}
+    double rs=0,ts=0,estimated_length=0;
+    for(std::size_t i=1;i<run.poses.size();++i){const auto [re,te]=difference(frames[i-1].truth.inverse()*frames[i].truth,run.poses[i-1].inverse()*run.poses[i]);rs+=re;ts+=te;
+      estimated_length+=(run.poses[i].topRightCorner<3,1>()-run.poses[i-1].topRightCorner<3,1>()).norm();}
     const auto [fr,ft]=difference(frames.front().truth.inverse()*frames.back().truth,run.poses.back());
     auto ms=run.ms;std::sort(ms.begin(),ms.end());double total=0;for(double m:ms)total+=m;
     const double pairs=static_cast<double>(run.poses.size()-1);
     std::cout<<run.name<<','<<run.threads<<','<<run.poses.size()<<','<<ms[ms.size()/2]<<','<<total<<','<<rs/pairs<<','<<ts/pairs
-             <<','<<ft<<','<<100*ft/length<<','<<fr<<','<<run.unconverged<<"\n";
+             <<','<<ft<<','<<100*ft/length<<','<<fr<<','<<run.unconverged<<','<<estimated_length/length<<"\n";
   }
   // The library promises thread-count independent results.
   for(const auto& a:runs)for(const auto& b:runs)if(a.name=="apexcloud_local_map"&&b.name==a.name&&a.threads==1&&b.threads==4)

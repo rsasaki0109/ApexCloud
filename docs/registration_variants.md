@@ -158,8 +158,8 @@ small_gicp, aeva 5 / 2 / 7.)
 - On aeva the local map with deskew reaches 1.35% against small_gicp's 1.56%,
   but it does not beat the scan-to-scan GICP with deskew recorded earlier
   (1.26%, `deskew_and_global_registration.md`): on this FMCW sequence the
-  VGICP map approximation costs about as much as the map gains. Combining a
-  GICP (kd-tree) local map with deskew is not evaluated here.
+  VGICP map approximation costs about as much as the map gains. The point map
+  below (GICP on a kd-tree) with deskew reaches 1.25%.
 - Single-threaded, the local map with deskew is 9% faster than small_gicp's
   scan-to-model odometry per frame on summer (254 vs 278 ms median) and 16%
   slower on aeva (91 vs 78 ms); the 4-thread local map is faster than both
@@ -167,8 +167,68 @@ small_gicp, aeva 5 / 2 / 7.)
   sample; the drift numbers are evidence for the method, not a general
   accuracy ranking.
 
+## Point map (GICP on a kd-tree)
+
+`LocalMapOdometryOptions::map_type = LocalMapType::points` keeps the same
+keyframes but registers against their points instead of a voxel map: the
+keyframes are merged, thinned by the scan voxel filter, given covariances
+re-estimated on the map (20 neighbours) and indexed by a kd-tree; each frame is
+registered by GICP against the nearest map points (`gicp` overload with a
+prepared target, which the plain `gicp` call now also uses). Same options as
+the voxel runs otherwise (keyframes 20, every 1 m or 0.25 rad, correspondences
+within 1 m, 1e-4 step tolerances). ApexCloud 64d0e53, same host as above,
+`docs/benchmarks/points_map/`:
+
+| run | summer median ms | summer drift | aeva median ms | aeva drift | aeva path scale |
+|---|---:|---:|---:|---:|---:|
+| local map (voxels) + deskew | 244 | **0.09%** | 96 | 1.35% | 1.0033 |
+| point map + deskew | 429 | 0.10% | 277 | **1.25%** | 1.0031 |
+| point map, no deskew | 589 | 0.60% | 294 | 1.42% | 1.0104 |
+| small_gicp scan-to-model VGICP | 235 | 0.77% | 73 | 1.56% | 1.0044 |
+
+- On aeva the point map with deskew lowers the drift from 1.35% to 1.25%,
+  level with the earlier scan-to-scan GICP with deskew (1.26%). One option at
+  a time changed on aeva (`aeva_sensitivity.txt`: 40 or 10 keyframes,
+  keyframes every 0.5 m, correspondences within 0.5 or 2 m, 0.15 m scan
+  voxel, 0.5 m map voxel), the point map stays at 1.20–1.28% and the voxel
+  map at 1.27–1.37%; the point map is lower in each of the seven settings.
+  The best setting (keyframes every 0.5 m, 1.20%) was found on this sequence
+  and is not adopted as a default.
+- On summer the point map is slightly worse (0.10% vs 0.09%), and it costs
+  1.8× (summer) to 2.9× (aeva) the time of the voxel map per frame (it
+  rebuilds the kd-tree and re-estimates the map covariances whenever a
+  keyframe is added; the split of that cost was not profiled). The voxel map
+  stays the default.
+- Where the aeva drift comes from: the estimated path length is within 0.3%
+  of the true one (path scale 1.003), so the 1.25% drift is mostly heading:
+  the final rotation drift is 0.0094 rad.
+
+### Aeva Doppler velocity
+
+The aeva scans carry a per-point `radial_velocity`. For a static scene it
+equals `-d·v` for the unit direction `d` and the sensor's linear velocity `v`
+(rotation adds no radial component), so every scan gives `v` by a robust
+linear fit. `benchmarks/aeva_doppler_check.py` compares it with the
+ground-truth velocity between consecutive scans: speed ratio 1.010 ± 0.007
+(min 0.995, max 1.029) over 99 scans (`aeva_doppler.csv`). The 1% bias is
+larger than the odometry's 0.3% path-scale error and the Doppler fit does not
+constrain rotation, which dominates the drift here, so Doppler aiding is not
+added. The bias could come from the sensor's velocity calibration, timing, or
+the finite-difference ground-truth velocity; it is not resolved here.
+(numpy 2.5.5.)
+
 Reproduce:
 
 ```bash
 python3 benchmarks/run_registration_variants.py --work ../work --output ../work/results-variants --python ../work/venv-o3d/bin/python
+```
+
+The point-map tables (local-map jobs only) and the Doppler check:
+
+```bash
+python3 benchmarks/run_registration_variants.py --work ../work --output ../work/results-points-map --only local_map
+```
+
+```bash
+python3 -I benchmarks/aeva_doppler_check.py ../work/results-points-map/aeva_manifest.txt
 ```

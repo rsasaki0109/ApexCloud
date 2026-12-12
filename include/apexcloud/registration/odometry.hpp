@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <apexcloud/registration/vgicp.hpp>
+#include <apexcloud/registration/gicp.hpp>
 #include <apexcloud/registration/deskew.hpp>
 #include <apexcloud/filters/filters.hpp>
 #include <cmath>
@@ -10,6 +11,12 @@
 #include <vector>
 
 namespace apexcloud {
+// How the local map is represented and registered against.
+// - voxels: a Gaussian voxel map of the keyframes (VGICP, registration.voxel_size);
+// - points: the keyframe points merged and thinned by a scan_voxel filter, with
+//   covariances re-estimated on the map, in a kd-tree (GICP on nearest points).
+enum class LocalMapType {voxels,points};
+
 struct LocalMapOdometryOptions {
   double scan_voxel=0.25;  // voxel filter applied to every (deskewed) scan
   // Local map: the last `keyframes` keyframes, as a VGICP voxel map. A frame
@@ -21,7 +28,10 @@ struct LocalMapOdometryOptions {
   // voxel_size is the map voxel. The step tolerances default to 1e-4 (rad, m):
   // voxel correspondences can switch back and forth at much smaller steps, and
   // Gauss-Newton then cycles until max_iterations without improving the pose.
+  // For the points map, the same fields (except voxel_size and neighbor_voxels)
+  // configure GICP.
   VGICPOptions registration=default_registration();
+  LocalMapType map_type=LocalMapType::voxels;
   static VGICPOptions default_registration() {VGICPOptions o;o.translation_tolerance=o.rotation_tolerance=1e-4;return o;}
 };
 
@@ -45,7 +55,8 @@ public:
   explicit LocalMapOdometry(const LocalMapOdometryOptions& options={}) : options_(options) {
     if(!(options.scan_voxel>0)||!std::isfinite(options.scan_voxel)||options.keyframes==0||
        !(options.keyframe_translation>=0)||!std::isfinite(options.keyframe_translation)||
-       !(options.keyframe_rotation>=0)||!std::isfinite(options.keyframe_rotation))
+       !(options.keyframe_rotation>=0)||!std::isfinite(options.keyframe_rotation)||
+       (options.map_type!=LocalMapType::voxels&&options.map_type!=LocalMapType::points))
       throw std::invalid_argument("invalid local-map odometry options");
     detail::validate_vgicp(options.registration);
   }
@@ -73,7 +84,8 @@ public:
     if(frames_==0){
       step.keyframe=true;add_keyframe(cloud,pose_);
     }else{
-      step.registration=vgicp(cloud,*map_,options_.registration,pose_*motion);
+      step.registration=options_.map_type==LocalMapType::voxels?vgicp(cloud,*map_,options_.registration,pose_*motion)
+        :gicp(cloud,points_->cloud,points_->tree,points_->covariances,gicp_options(),pose_*motion);
       step.pose=step.registration.transformation;
       step.relative=pose_.inverse()*step.pose;
       velocity_=step.relative;interval_=stamp-stamp_;pose_=step.pose;
@@ -88,21 +100,39 @@ public:
   }
   const Eigen::Matrix4d& pose() const {return pose_;}
   std::size_t keyframes() const {return keyframes_.size();}
+  // The voxel map (map_type voxels) or the merged map points (map_type points).
   const GaussianVoxelMap& map() const {
-    if(!map_)throw std::logic_error("the local map is empty before the first scan");
+    if(!map_)throw std::logic_error("no voxel map: empty before the first scan, or map_type is points");
     return *map_;
+  }
+  const PointCloud<double>& map_points() const {
+    if(!points_)throw std::logic_error("no point map: empty before the first scan, or map_type is voxels");
+    return points_->cloud;
   }
 
 private:
+  struct PointMap {PointCloud<double> cloud;KDTree<double> tree;std::vector<Eigen::Matrix3d> covariances;};
+  GICPOptions gicp_options() const {
+    const auto& v=options_.registration;GICPOptions g;
+    g.max_iterations=v.max_iterations;g.max_correspondence_distance=v.max_correspondence_distance;
+    g.covariance_neighbors=v.covariance_neighbors;g.covariance_epsilon=v.covariance_epsilon;
+    g.translation_tolerance=v.translation_tolerance;g.rotation_tolerance=v.rotation_tolerance;
+    g.relative_cost_tolerance=v.relative_cost_tolerance;g.threads=v.threads;
+    g.robust_kernel=v.robust_kernel;g.robust_scale=v.robust_scale;
+    return g;
+  }
   struct Keyframe {PointCloud<double> points;std::vector<Eigen::Matrix3d> covariances;};
   void add_keyframe(const PointCloud<double>& cloud,const Eigen::Matrix4d& pose) {
     const auto& o=options_.registration;
     if(cloud.size()<o.covariance_neighbors)throw std::invalid_argument("scan has fewer filtered points than covariance_neighbors");
-    const KDTree<double> tree(cloud,16,o.threads);
-    auto covariances=detail::gicp_covariances(cloud,tree,o.covariance_neighbors,o.covariance_epsilon,o.threads);
     const Eigen::Matrix3d r=pose.topLeftCorner<3,3>();
     Keyframe k;k.points=cloud;k.points.points=(r*cloud.points).colwise()+pose.topRightCorner<3,1>();
-    for(auto& c:covariances)c=r*c*r.transpose();
+    std::vector<Eigen::Matrix3d> covariances;  // per-scan covariances only feed the voxel map
+    if(options_.map_type==LocalMapType::voxels){
+      const KDTree<double> tree(cloud,16,o.threads);
+      covariances=detail::gicp_covariances(cloud,tree,o.covariance_neighbors,o.covariance_epsilon,o.threads);
+      for(auto& c:covariances)c=r*c*r.transpose();
+    }
     k.covariances=std::move(covariances);
     keyframes_.push_back(std::move(k));
     if(keyframes_.size()>options_.keyframes)keyframes_.pop_front();
@@ -114,7 +144,13 @@ private:
       merged.points.middleCols(at,static_cast<Eigen::Index>(f.points.size()))=f.points.points;at+=static_cast<Eigen::Index>(f.points.size());
       covs.insert(covs.end(),f.covariances.begin(),f.covariances.end());
     }
-    map_.emplace(merged,covs,o.voxel_size);
+    if(options_.map_type==LocalMapType::voxels){map_.emplace(merged,covs,o.voxel_size);return;}
+    auto thinned=voxel_downsample(merged,options_.scan_voxel);
+    if(thinned.size()<o.covariance_neighbors)throw std::invalid_argument("local map has fewer points than covariance_neighbors");
+    KDTree<double> tree(thinned,16,o.threads);
+    auto map_cov=detail::gicp_covariances(thinned,tree,o.covariance_neighbors,o.covariance_epsilon,o.threads);
+    points_.reset();
+    points_.emplace(PointMap{std::move(thinned),std::move(tree),std::move(map_cov)});
   }
   LocalMapOdometryOptions options_;
   Eigen::Matrix4d pose_=Eigen::Matrix4d::Identity(),velocity_=Eigen::Matrix4d::Identity(),keyframe_pose_=Eigen::Matrix4d::Identity();
@@ -122,5 +158,6 @@ private:
   std::size_t frames_=0;
   std::deque<Keyframe> keyframes_;
   std::optional<GaussianVoxelMap> map_;
+  std::optional<PointMap> points_;
 };
 }

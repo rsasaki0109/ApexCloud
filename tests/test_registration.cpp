@@ -385,6 +385,44 @@ int main() {
       bad([&]{odometry.add(frame(0,pose),2.0,Eigen::VectorXd::Zero(3));});
       auto wrong=oo;wrong.keyframes=0;bad([&]{apexcloud::LocalMapOdometry o(wrong);});
       wrong=oo;wrong.registration.voxel_size=-1;bad([&]{apexcloud::LocalMapOdometry o(wrong);});
+      wrong=oo;wrong.map_type=static_cast<apexcloud::LocalMapType>(5);bad([&]{apexcloud::LocalMapOdometry o(wrong);});
+      bool logic=false;try{(void)odometry.map_points();}catch(const std::logic_error&){logic=true;}check(logic);
+
+      // The same trajectory with the point map (GICP on a kd-tree of the
+      // thinned keyframe points): same accuracy bounds; thread-count equality;
+      // the map keeps one point per scan_voxel cell.
+      auto po2=oo;po2.map_type=apexcloud::LocalMapType::points;
+      apexcloud::LocalMapOdometry points(po2);auto threaded_options=po2;threaded_options.registration.threads=3;
+      apexcloud::LocalMapOdometry points_threaded(threaded_options);
+      pose.setIdentity();
+      for(int i=0;i<10;++i){
+        if(i)pose=pose*step;
+        const auto scan=frame(i,pose);
+        const auto out=points.add(scan,0.1*i);
+        check(points_threaded.add(scan,0.1*i).pose==out.pose);
+        check(i==0?out.keyframe&&out.pose.isIdentity():out.registration.converged&&(pose.inverse()*out.pose).topRightCorner<3,1>().norm()<2e-3);
+      }
+      const Eigen::Matrix4d pd=pose.inverse()*points.pose();
+      const double prot=Eigen::AngleAxisd(Eigen::Matrix3d(pd.topLeftCorner<3,3>())).angle(),poff=pd.topRightCorner<3,1>().norm();
+      std::cout<<"point-map odometry final error: "<<prot<<" rad, "<<poff<<" m, map points "<<points.map_points().size()<<'\n';
+      check(prot<2e-3&&poff<1e-2&&points.keyframes()==3);
+      check(apexcloud::voxel_downsample(points.map_points(),po2.scan_voxel).size()==points.map_points().size());
+      logic=false;try{(void)points.map();}catch(const std::logic_error&){logic=true;}check(logic);
+    }
+    // GICP against a prepared target equals the plain call bit for bit;
+    // mismatched or invalid target data are rejected.
+    {
+      apexcloud::GICPOptions o;o.max_correspondence_distance=0.5;
+      const apexcloud::KDTree<double> tree(target);
+      auto cov=apexcloud::detail::gicp_covariances(target,tree,o.covariance_neighbors,o.covariance_epsilon,1);
+      const auto plain=apexcloud::gicp(resampled,target,o);
+      const auto prepared=apexcloud::gicp(resampled,target,tree,cov,o);
+      check(prepared.transformation==plain.transformation&&prepared.iterations==plain.iterations&&prepared.rmse==plain.rmse);
+      auto shorter=cov;shorter.pop_back();bad([&]{apexcloud::gicp(resampled,target,tree,shorter,o);});
+      auto skew=cov;skew[3](0,1)+=1;bad([&]{apexcloud::gicp(resampled,target,tree,skew,o);});
+      auto nan=cov;nan[2](1,1)=std::numeric_limits<double>::quiet_NaN();bad([&]{apexcloud::gicp(resampled,target,tree,nan,o);});
+      apexcloud::PointCloud<double> few(30);few.points=target.points.leftCols(30);
+      const apexcloud::KDTree<double> other(few);bad([&]{apexcloud::gicp(resampled,target,other,cov,o);});
     }
     auto far_source=resampled;far_source.points.row(0).array()+=100;
     const auto far=apexcloud::vgicp(far_source,target,vo);check(!far.converged&&far.iterations==0&&far.fitness==0);
