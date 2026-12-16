@@ -64,6 +64,8 @@ the delivered algorithms and what is not implemented yet.
 - `LocalMapOdometry` with a keyframe voxel map or point map and optional constant-velocity
   deskew.
 - Feature RANSAC global registration.
+- The Gauss-Newton kernel (GICP, VGICP, point-to-plane, NDT) also stops on a
+  correspondence 2-cycle and keeps the lower-cost pose; found by the WebAssembly test run.
 
 **Compression**
 - Lossless XOR/varint compression with CRC32.
@@ -80,6 +82,8 @@ the delivered algorithms and what is not implemented yet.
   `-Wall -Wextra -Wpedantic -Werror` on GCC/Clang; CI enables it on Linux and macOS.
 - Sanitizer CI jobs: AddressSanitizer + UndefinedBehaviorSanitizer, and
   ThreadSanitizer.
+- WebAssembly CI job: the whole test suite under Node (Emscripten, pthreads), and a
+  browser demo published to GitHub Pages from `main` (`web/`).
 
 ### Measured results
 Every number comes from the linked document, measured on the stated host. Each result is

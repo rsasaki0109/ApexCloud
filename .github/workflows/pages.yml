@@ -1,0 +1,71 @@
+name: webassembly
+# Builds the test suite with Emscripten and runs it under Node (with threads),
+# builds the single-threaded browser demo in web/, and publishes the demo to
+# GitHub Pages from main. The page shows the commit and the test-suite result.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  EMSDK_VERSION: 4.0.10
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libeigen3-dev
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - name: Build tests (WebAssembly, pthreads under Node)
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DAPEXCLOUD_BUILD_EXAMPLES=ON \
+            -DEigen3_DIR=/usr/share/eigen3/cmake -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+            "-DCMAKE_CXX_FLAGS=-pthread -fwasm-exceptions" \
+            "-DCMAKE_EXE_LINKER_FLAGS=-pthread -fwasm-exceptions -sPROXY_TO_PTHREAD -sALLOW_MEMORY_GROWTH -sNODERAWFS -sSTACK_SIZE=8MB -sDEFAULT_PTHREAD_STACK_SIZE=4MB -sEXIT_RUNTIME -Wno-pthreads-mem-growth"
+          cmake --build build-wasm --parallel 4
+      - name: Run tests under Node
+        id: tests
+        continue-on-error: true  # the result is published with the page; the job fails below
+        run: ctest --test-dir build-wasm --output-on-failure --output-junit "$RUNNER_TEMP/wasm-tests.xml"
+      - name: Build the browser demo
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S web -B build-web -DCMAKE_BUILD_TYPE=Release \
+            -DEigen3_DIR=/usr/share/eigen3/cmake -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH
+          cmake --build build-web
+      - name: Assemble the site
+        run: |
+          mkdir -p _site
+          cp web/static/* _site/
+          cp build-web/apexcloud_web.js build-web/apexcloud_web.wasm _site/
+          python3 -I web/build_info.py "$RUNNER_TEMP/wasm-tests.xml" "$GITHUB_SHA" "$EMSDK_VERSION" _site/build-info.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Fail on test failures
+        if: steps.tests.outcome != 'success'
+        run: |
+          echo "::error::WebAssembly test suite failed (see 'Run tests under Node')"
+          exit 1
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
