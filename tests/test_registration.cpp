@@ -458,5 +458,28 @@ int main() {
       }
     }
   }
+  // Correspondence 2-cycle in the Gauss-Newton loop: the "correspondence" is
+  // (1,0,0) left of x = 0.5 and the origin right of it, and each exact step
+  // jumps onto it, so poses alternate 0, 1, 0, ... The loop stops when a step
+  // returns to the pose of two iterations earlier, at the lower-cost pose
+  // (cost weighted 2 left of 0.5, so x = 1). All-zero tolerances still run every
+  // iteration.
+  {
+    auto cycle=[](double rot_tol,double trans_tol,double rel_tol){
+      apexcloud::RegistrationResult r;
+      apexcloud::detail::gauss_newton(6,10,rot_tol,trans_tol,rel_tol,1,r,
+        [](std::size_t,const Eigen::Matrix3d&,const Eigen::Vector3d& t,apexcloud::detail::LinearSystem& p){
+          const Eigen::Vector3d target=t.x()<0.5?Eigen::Vector3d(1,0,0):Eigen::Vector3d::Zero();
+          p.h+=Eigen::Matrix<double,6,6>::Identity()/6;p.b.tail<3>()+=(t-target)/6;
+          p.cost+=(t.x()<0.5?2.0:1.0)*(t-target).squaredNorm()/6;return true;
+        });
+      return r;
+    };
+    const auto stopped=cycle(1e-7,1e-7,1e-6);
+    check(stopped.converged&&stopped.iterations==2&&stopped.transformation.topRightCorner<3,1>().isApprox(Eigen::Vector3d(1,0,0))&&
+          stopped.transformation.topLeftCorner<3,3>().isIdentity());
+    const auto fixed=cycle(0,0,0);
+    check(!fixed.converged&&fixed.iterations==10);
+  }
   std::cout<<"registration passed\n";
 }

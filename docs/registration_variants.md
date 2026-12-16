@@ -33,6 +33,22 @@ the environment are in `docs/benchmarks/registration_variants/`.
   times the current weighted cost. The second test was added after the first
   round of this comparison showed that the 1e-7 step tolerances alone spent
   most of the time on sub-millimetre refinements (see "Stopping rule" below).
+- It also stops on a correspondence 2-cycle: a step that returns within both
+  step tolerances to the pose of two iterations earlier would only alternate
+  between two poses, so the kernel keeps the lower-cost one and reports
+  convergence. This was found by the WebAssembly test run, where last-bit
+  differences in `cos`/`sin` moved a few synthetic points across voxel
+  boundaries and point-map GICP alternated between poses 0.1 mm apart until the
+  64-iteration cap. With all three tolerances at zero (fixed iterations) the
+  check is off. It occurs natively too: on the 99-pair summer and aeva chains
+  (library defaults), the rule fires on 2–3 pairs per run of GICP, VGICP
+  (1 voxel) and VGICP (7 voxels) that used to stop unconverged at the cap.
+  - Mean errors and drift change by at most 0.001 percentage points, and the
+    over-limit counts are unchanged.
+  - Point-to-plane (also with fixed iterations) and NDT poses are bit-identical.
+  - The tables below were measured before the rule. The A/B covers plain GICP,
+    not the Huber GICP rows.
+  - A/B summary and tools: [benchmarks/cycle/](benchmarks/cycle/).
 
 Tests (`tests/test_registration.cpp`) cover kernel weights, recovery of known
 transforms on a walls-and-cylinder scene, outlier rejection by the robust

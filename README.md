@@ -28,6 +28,11 @@ hash-pinned Boreas scan with an explicit data license.
 See [research](docs/research.md), [architecture](docs/architecture.md) and
 [development rules](AGENTS.md).
 
+**Try it in the browser:** the [WebAssembly demo](https://rsasaki0109.github.io/ApexCloud/)
+runs the registration methods on a synthetic scene or your own PLY/PCD file
+locally and checks them against a known motion. The same CI job runs the whole
+test suite under WebAssembly ([details](docs/web_demo.md)).
+
 ## Features and supported algorithms
 
 | Area | Implemented | Not implemented yet |
@@ -191,6 +196,7 @@ Published local data, environment and limitations:
 - [Deskew and global registration (vs Open3D)](docs/deskew_and_global_registration.md)
 - [Point-to-plane ICP, robust kernels, VGICP and local-map odometry (vs small_gicp and Open3D)](docs/registration_variants.md)
 - [NDT registration (vs PCL 1.14)](docs/ndt.md)
+- [Browser demo and WebAssembly test run](docs/web_demo.md)
 - [Open3D and Stanford object scans](docs/broad_evaluation.md)
 - [Measured voxel implementation optimization](docs/voxel_optimization.md)
 - [Voxel centroids: radix sort and fast exact keys](docs/voxel_radix_optimization.md)

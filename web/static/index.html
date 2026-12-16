@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ApexCloud in the browser</title>
+<meta name="description" content="Run ApexCloud's point cloud registration (ICP, point-to-plane, GICP, VGICP, NDT) compiled to WebAssembly and check it against a known motion.">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<header>
+  <h1>ApexCloud in the browser</h1>
+  <p class="sub">The C++20 library compiled to WebAssembly, running on your machine, single-threaded. Nothing is uploaded.</p>
+  <p class="build" id="build">Loading…</p>
+</header>
+<main>
+  <section class="panel" aria-label="Controls">
+    <h2>1. Target cloud</h2>
+    <div class="row">
+      <button id="synthetic">Synthetic scene</button>
+      <label class="file">PLY / PCD…<input type="file" id="target-file" accept=".ply,.pcd"></label>
+    </div>
+    <div class="row">
+      <label>Voxel filter (m) <input id="target-leaf" type="number" value="0.1" min="0" step="0.05"></label>
+      <button id="target-downsample">Apply</button>
+    </div>
+
+    <h2>2. Source cloud</h2>
+    <p class="hint">Derive it from the target by a known motion, so every result can be checked against the truth, or load a second scan (no ground truth).</p>
+    <div class="grid3">
+      <label>rx° <input id="rx" type="number" value="2" step="0.5"></label>
+      <label>ry° <input id="ry" type="number" value="-1.5" step="0.5"></label>
+      <label>rz° <input id="rz" type="number" value="5" step="0.5"></label>
+      <label>tx m <input id="tx" type="number" value="0.25" step="0.05"></label>
+      <label>ty m <input id="ty" type="number" value="-0.15" step="0.05"></label>
+      <label>tz m <input id="tz" type="number" value="0.05" step="0.05"></label>
+      <label>noise σ m <input id="noise" type="number" value="0.005" min="0" step="0.001"></label>
+      <label>keep <input id="keep" type="number" value="0.7" min="0.01" max="1" step="0.05"></label>
+      <label>seed <input id="seed" type="number" value="1" min="0" step="1"></label>
+    </div>
+    <div class="row">
+      <button id="perturb">Make source from target</button>
+      <label class="file">PLY / PCD…<input type="file" id="source-file" accept=".ply,.pcd"></label>
+    </div>
+
+    <h2>3. Register</h2>
+    <div class="grid2">
+      <label>Method
+        <select id="method">
+          <option value="ndt">NDT</option>
+          <option value="vgicp">VGICP</option>
+          <option value="gicp">GICP</option>
+          <option value="point_to_plane">Point-to-plane ICP</option>
+          <option value="icp">Point-to-point ICP</option>
+        </select>
+      </label>
+      <label>Max distance m <input id="distance" type="number" value="1.0" min="0.01" step="0.1"></label>
+      <label>Voxel / resolution m <input id="resolution" type="number" value="0.5" min="0.01" step="0.1"></label>
+      <label>Voxels searched
+        <select id="neighbors"><option>1</option><option selected>7</option><option>27</option></select>
+      </label>
+      <label>Max iterations <input id="iterations" type="number" value="64" min="1" step="1"></label>
+    </div>
+    <div class="row">
+      <button id="run" class="primary">Run</button>
+      <button id="verify">Verify all methods</button>
+    </div>
+    <div class="grid2">
+      <label>Pass if rotation ≤ ° <input id="max-rot" type="number" value="0.2" min="0" step="0.05"></label>
+      <label>Pass if translation ≤ m <input id="max-trans" type="number" value="0.02" min="0" step="0.005"></label>
+    </div>
+    <p id="status" role="status" class="status"></p>
+  </section>
+
+  <section class="view" aria-label="3D view">
+    <div id="canvas"></div>
+    <div class="legend">
+      <label><input type="checkbox" id="show-target" checked><span class="sw target"></span>target</label>
+      <label><input type="checkbox" id="show-source" checked><span class="sw source"></span>source (before)</label>
+      <label><input type="checkbox" id="show-aligned" checked><span class="sw aligned"></span>source (aligned)</label>
+    </div>
+  </section>
+
+  <section class="results" aria-label="Results">
+    <h2>Results</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>method</th><th>ms</th><th>iterations</th><th>converged</th><th>fitness</th><th>rmse m</th><th>rotation error °</th><th>translation error m</th><th>check</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="hint">Times are single-threaded WebAssembly in this browser, not the native benchmarks in the repository.
+      Errors compare the estimate with the motion used to make the source; they are blank for a loaded source.</p>
+  </section>
+</main>
+<footer>
+  <a href="https://github.com/rsasaki0109/ApexCloud">Source on GitHub</a> · MIT
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
