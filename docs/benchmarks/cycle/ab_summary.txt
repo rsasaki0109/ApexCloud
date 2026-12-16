@@ -1,0 +1,26 @@
+# Gauss-Newton 2-cycle rule: A/B on Boreas summer and aeva (99 pairs each, 0.25 m voxel filter,
+# library defaults, constant-velocity chain). old = solver before the rule, new = with it.
+# Same host and compiler as docs/benchmarks/ndt/environment.txt (GCC 13.3 -O3 -DNDEBUG).
+# capped = pairs stopping unconverged at the 64-iteration cap; errors against ground truth.
+== summer (path 55.4 m)
+method        capped_old capped_new  mean_trans_err_old/new (m)   drift_old/new (%)   over_limit_old/new  median_it_old/new
+gicp              0          0      0.02288 / 0.02288        3.865 / 3.865          0 /   0           4 / 4
+vgicp1            0          0      0.02032 / 0.02032        3.267 / 3.267          0 /   0           4 / 4
+vgicp7            3          1      0.02028 / 0.02028        3.096 / 3.096          0 /   0           4 / 4
+p2l               0          0      0.01655 / 0.01655        2.233 / 2.233          0 /   0           5 / 5
+p2l_fixed         0          0      0.01656 / 0.01656        2.235 / 2.235          0 /   0           30 / 30
+ndt               0          0      0.01813 / 0.01813        3.116 / 3.116          0 /   0           6 / 6
+== aeva (path 91.9 m)
+method        capped_old capped_new  mean_trans_err_old/new (m)   drift_old/new (%)   over_limit_old/new  median_it_old/new
+gicp              4          2      0.04893 / 0.04894        1.968 / 1.969          6 /   6           8 / 8
+vgicp1            2          0      0.05067 / 0.05067        2.117 / 2.117          6 /   6           7 / 7
+vgicp7            3          0      0.05065 / 0.05066        1.980 / 1.981          6 /   6           7 / 7
+p2l               0          0      0.04297 / 0.04297        1.674 / 1.674          2 /   2           9 / 9
+p2l_fixed         0          0      0.04300 / 0.04300        1.676 / 1.676          2 /   2           30 / 30
+ndt               6          6      0.03961 / 0.03961        1.960 / 1.960          4 /   4           22 / 22
+# pairs whose iteration count or converged flag changed:
+# summer:       2 vgicp7
+# aeva:       2 gicp
+# aeva:       2 vgicp1
+# aeva:       3 vgicp7
+# point-to-plane, fixed-iteration point-to-plane and NDT poses are bit-identical (all 99 pairs, both sequences).

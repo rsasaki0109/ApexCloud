@@ -98,12 +98,17 @@ struct LinearSystem {Eigen::Matrix<double,6,6> h;Eigen::Matrix<double,6,1> b;dou
 // Gauss-Newton model predicts for this step, b^T H^-1 b, is at most
 // relative_cost_tolerance times the current cost (0 disables that test); the
 // step is applied in both cases.
+// Also converges on a correspondence 2-cycle: when a step returns within both
+// tolerances to the pose of two iterations earlier, the iteration would only
+// alternate between two poses, so it stops at the one with the lower cost
+// (skipped when all three tolerances are zero).
 // Stops on a rank-deficient or non-finite system (converged stays false).
 template<class Linearize>
 void gauss_newton(std::size_t points,std::size_t max_iterations,double rotation_tolerance,double translation_tolerance,
                   double relative_cost_tolerance,std::size_t threads,RegistrationResult& result,Linearize&& linearize) {
   const std::size_t chunks=std::max<std::size_t>(1,std::min<std::size_t>(points,64));
   std::vector<LinearSystem> partials(chunks);
+  Eigen::Matrix4d previous=result.transformation;double previous_cost=0;  // pose and cost one iteration back
   for(std::size_t iter=0;iter<max_iterations;++iter){
     const Eigen::Matrix3d r=result.transformation.topLeftCorner<3,3>();
     const Eigen::Vector3d t=result.transformation.topRightCorner<3,1>();
@@ -126,11 +131,22 @@ void gauss_newton(std::size_t points,std::size_t max_iterations,double rotation_
     const double angle=omega.norm();
     step.topLeftCorner<3,3>()=angle>0?Eigen::AngleAxisd(angle,omega/angle).toRotationMatrix():Eigen::Matrix3d::Identity();
     step.topRightCorner<3,1>()=v;
-    result.transformation=step*result.transformation;
+    const Eigen::Matrix4d current=result.transformation;
+    result.transformation=step*current;
     result.iterations=iter+1;
     // Model decrease: cost(0) - cost(delta) = -b^T delta for the quadratic model.
     const double predicted=-b.dot(delta);
     if((angle<=rotation_tolerance&&v.norm()<=translation_tolerance)||(relative_cost_tolerance>0&&predicted<=relative_cost_tolerance*cost)){result.converged=true;break;}
+    // Not with all tolerances at zero: that mode promises max_iterations steps.
+    if(iter>0&&(rotation_tolerance>0||translation_tolerance>0||relative_cost_tolerance>0)){
+      const Eigen::Matrix4d back=previous.inverse()*result.transformation;
+      if(Eigen::AngleAxisd(Eigen::Matrix3d(back.topLeftCorner<3,3>())).angle()<=rotation_tolerance&&
+         back.topRightCorner<3,1>().norm()<=translation_tolerance){
+        if(cost<previous_cost)result.transformation=current;  // else stay at the step's pose, which is `previous`
+        result.converged=true;break;
+      }
+    }
+    previous=current;previous_cost=cost;
   }
 }
 // Euclidean nearest-neighbour fitness and RMSE at the returned transform,
